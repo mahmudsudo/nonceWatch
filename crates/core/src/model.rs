@@ -14,7 +14,7 @@ pub struct Observation {
     #[serde(default)] pub block_height: Option<u64>,
     #[serde(default)] pub source: Option<String>,
 }
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[serde(rename_all = "snake_case")]
 pub enum SignatureScheme { Bip340, Ecdsa, Ed25519, Other(String) }
 
