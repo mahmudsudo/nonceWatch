@@ -48,9 +48,12 @@ fn main() -> Result<()> {
             let report=noncewatch_core::scan_range(&api_base,start_height,end_height)?;
             noncewatch_core::report::write_json(&report,&output)
                 .with_context(||format!("writing {}",output.display()))?;
-            println!("blocks={} transactions={} candidate_transactions={} candidates={} report={}",
-                report.blocks_scanned,report.transactions_scanned,
-                report.transactions_with_taproot_candidates,report.candidates_total,output.display());
+            println!("blocks={} transactions={} keypath_candidates={} verified={} invalid={} script_path_skipped={} prevout_failures={} signer_groups={} repeated_commitment_groups={} report={}",
+                report.blocks_scanned, report.transactions_scanned,
+                report.keypath_candidates_total, report.verified_keypath_signatures,
+                report.invalid_keypath_signatures, report.script_path_inputs_skipped,
+                report.prevout_resolution_failures, report.signer_groups_total,
+                report.signer_groups_with_repeated_public_commitments, output.display());
         }
         Command::Validate { input } => {
             let items=read_jsonl(&input).with_context(||format!("reading {}",input.display()))?;
