@@ -145,7 +145,6 @@ pub fn scan_range(base: &str, start: u32, end: u32) -> Result<ChainReport, Chain
         .user_agent("NonceWatch/0.2 defensive research")
         .timeout(std::time::Duration::from_secs(30))
         .build()?;
-    let secp = Secp256k1::verification_only();
     let mut prevout_cache: HashMap<Txid, Transaction> = HashMap::new();
     let mut signers: HashMap<String, SignerStats> = HashMap::new();
     let mut out = ChainReport {
@@ -273,7 +272,7 @@ mod verification_tests {
             0, &Prevouts::All(&prevouts), annex_ref, None, TapSighashType::Default,
         ).unwrap().to_byte_array();
         let signature = secp.sign_schnorr(&Message::from_digest(digest), &keypair);
-        let mut bytes = signature.as_ref().to_vec();
+        let bytes = signature.as_ref().to_vec();
         (tx, prevouts, bytes, annex)
     }
 
