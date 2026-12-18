@@ -11,9 +11,9 @@ NonceWatch is a Rust-first, defensive research scanner for studying nonce behavi
 - Exact repeated nonce-commitment candidate detection, scoped by chain, signature scheme, and public key.
 - Aggregate-only signer cohort analysis with signature-volume buckets; signer identifiers are used only in memory and are not serialized by the cohort command.
 - Synthetic fixture, unit tests, and GitHub Actions CI.
-- Public Esplora blockchain ingestion that fetches block transactions automatically, then extracts 64/65-byte Taproot witness signature candidates (not yet cryptographically verified).
+- Public Esplora blockchain ingestion with prevout resolution, BIP341 key-path sighash reconstruction (including annex and supported sighash types), BIP340 Schnorr verification, and aggregate-only repeated-public-commitment statistics.
 
-The blockchain ingestion path fetches transactions directly from a public Esplora endpoint. It does **not** yet resolve prevouts, reconstruct BIP341 sighashes, classify spend paths, cryptographically verify signatures, or claim complete historical chain coverage. See [docs/BITCOIN_CHAIN_INGESTION.md](docs/BITCOIN_CHAIN_INGESTION.md). See [docs/BITCOIN_EXTRACTION.md](docs/BITCOIN_EXTRACTION.md).
+The blockchain ingestion path fetches transactions directly from a public Esplora endpoint and verifies Taproot **key-path** BIP340 signatures after resolving all prevouts and reconstructing the BIP341 message. Script-path spends are explicitly counted as skipped because correct validation requires tapscript execution and executed code-separator context. The scanner emits aggregate signer/reuse counts only. It does not establish nonce-scalar bias or vendor attribution, and it does not claim complete Bitcoin Script consensus validation or complete historical chain coverage. See [docs/BITCOIN_CHAIN_INGESTION.md](docs/BITCOIN_CHAIN_INGESTION.md) and [docs/BITCOIN_EXTRACTION.md](docs/BITCOIN_EXTRACTION.md).
 
 ## Quick start
 
@@ -34,7 +34,7 @@ Input schema: [docs/INPUT_FORMAT.md](docs/INPUT_FORMAT.md).
 
 ## Targeted Ledger investigation
 
-NonceWatch includes a machine-readable scope registry at [`data/affected-ledger-scope.json`](data/affected-ledger-scope.json). It records the Ledger-disclosed affected Schnorr applications, known Bitcoin Taproot version boundary, mitigation dates, and attribution limitations. For Bitcoin, Taproot transactions before the Bitcoin app 2.6.0 release are a **historical scope prefilter only**; transaction timestamps do not identify the signing device or app version. The reported `000001` suffix belongs to the secret nonce scalar and is not a filter on the public BIP340 `r` field.
+NonceWatch includes a machine-readable scope registry at [`data/affected-ledger-scope.json`](data/affected-ledger-scope.json). It records the Ledger-disclosed affected Schnorr applications, known Bitcoin Taproot version boundary, mitigation dates, and attribution limitations. For Bitcoin, Taproot transactions before the Bitcoin app 2.6.0 release are a **historical scope prefilter only**; transaction timestamps do not identify the signing device or app version. The reported `000001` suffix belongs to the secret nonce scalar and is not a filter on the public BIP340 `r` field. The chain scanner does not claim to test that secret-scalar property.
 
 ## Cohort analysis and scientific interpretation
 
@@ -44,7 +44,7 @@ These are descriptive statistics, not proof of nonce-scalar bias. For BIP340, `r
 
 ## Roadmap
 
-1. **Bitcoin correctness:** key-path versus script-path handling, annex and sighash handling, BIP340 verification, BIP341/BIP342 message reconstruction, and known-answer fixtures.
+1. **Bitcoin correctness:** tapscript execution for script-path signature verification, full consensus-validation integration, BIP341/BIP342 known-answer fixtures, and cross-checks against Bitcoin Core.
 2. **Scale:** resumable block-range ingestion, checkpoints, bounded concurrency, retry/backoff, provenance, and deterministic deduplication.
 3. **Research:** pre-registered statistical tests, multiple-testing correction, confidence intervals, synthetic controls, and independent replication.
 4. **More ecosystems:** adapter interfaces for ECDSA, Ed25519, and other chains after scheme-specific validation is implemented.
