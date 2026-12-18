@@ -98,6 +98,42 @@ struct SignerStats {
     commitments: HashMap<String, HashSet<String>>,
 }
 
+/// Verify a single key-path signature against its P2TR prevout and complete
+/// transaction context. Returns the output key and reconstructed message digest.
+fn verify_keypath_signature(
+    tx: &Transaction,
+    input_index: usize,
+    prevouts: &[TxOut],
+    signature_bytes: &[u8],
+    annex_bytes: Option<&[u8]>,
+) -> Option<(XOnlyPublicKey, [u8; 32])> {
+    if input_index >= tx.input.len() || prevouts.len() != tx.input.len() {
+        return None;
+    }
+    let script = prevouts[input_index].script_pubkey.as_bytes();
+    if !prevouts[input_index].script_pubkey.is_p2tr() || script.len() != 34 {
+        return None;
+    }
+    let key = XOnlyPublicKey::from_slice(&script[2..34]).ok()?;
+    let (sig_bytes, sighash_type) = if signature_bytes.len() == 64 {
+        (signature_bytes, TapSighashType::Default)
+    } else if signature_bytes.len() == 65 {
+        (signature_bytes.get(..64)?, TapSighashType::from_consensus_u8(signature_bytes[64]).ok()?)
+    } else {
+        return None;
+    };
+    let signature = SchnorrSignature::from_slice(sig_bytes).ok()?;
+    let annex = annex_bytes.map(bitcoin::sighash::Annex::new).transpose().ok()?;
+    let mut cache = SighashCache::new(tx);
+    let sighash = cache.taproot_signature_hash(
+        input_index, &Prevouts::All(prevouts), annex, None, sighash_type,
+    ).ok()?;
+    let digest = sighash.to_byte_array();
+    let message = Message::from_digest(digest);
+    Secp256k1::verification_only().verify_schnorr(&signature, &message, &key).ok()?;
+    Some((key, digest))
+}
+
 /// Fetch Bitcoin transactions directly from an Esplora API. This version verifies
 /// key-path BIP340 signatures only. Script-path signatures are counted as skipped:
 /// verifying them correctly requires tapscript execution context and code-separator
@@ -171,48 +207,21 @@ pub fn scan_range(base: &str, start: u32, end: u32) -> Result<ChainReport, Chain
                     };
                     for (input_index, bytes, annex) in keypath_inputs {
                         out.keypath_candidates_total += 1;
-                        let prevout = &prevouts[input_index];
-                        let script = prevout.script_pubkey.as_bytes();
-                        if !prevout.script_pubkey.is_p2tr() || script.len() != 34 {
-                            out.non_taproot_or_unclassified_inputs += 1;
+                        let Some((key, digest)) = verify_keypath_signature(
+                            &tx, input_index, &prevouts, &bytes, annex.as_deref(),
+                        ) else {
+                            if !prevouts[input_index].script_pubkey.is_p2tr() {
+                                out.non_taproot_or_unclassified_inputs += 1;
+                            } else {
+                                out.invalid_keypath_signatures += 1;
+                            }
                             continue;
-                        }
-                        let key = match XOnlyPublicKey::from_slice(&script[2..34]) {
-                            Ok(key) => key,
-                            Err(_) => { out.invalid_keypath_signatures += 1; continue; }
                         };
-                        let (sig_bytes, sighash_type) = if bytes.len() == 64 {
-                            (&bytes[..], TapSighashType::Default)
-                        } else {
-                            let ty = match TapSighashType::from_consensus_u8(bytes[64]) {
-                                Ok(ty) => ty,
-                                Err(_) => { out.invalid_keypath_signatures += 1; continue; }
-                            };
-                            (&bytes[..64], ty)
-                        };
-                        let signature = match SchnorrSignature::from_slice(sig_bytes) {
-                            Ok(signature) => signature,
-                            Err(_) => { out.invalid_keypath_signatures += 1; continue; }
-                        };
-                        let mut cache = SighashCache::new(&tx);
-                        let sighash = match cache.taproot_signature_hash(
-                            input_index, &Prevouts::All(&prevouts),
-                            annex.as_deref().and_then(|bytes| bitcoin::sighash::Annex::new(bytes).ok()),
-                            None, sighash_type,
-                        ) {
-                            Ok(hash) => hash,
-                            Err(_) => { out.invalid_keypath_signatures += 1; continue; }
-                        };
-                        let message = Message::from_digest(sighash.to_byte_array());
-                        if secp.verify_schnorr(&signature, &message, &key).is_ok() {
-                            out.verified_keypath_signatures += 1;
-                            let signer = hex::encode(key.serialize());
-                            let r = hex::encode(&sig_bytes[..32]);
-                            signers.entry(signer).or_default().commitments
-                                .entry(r).or_default().insert(hex::encode(sighash.to_byte_array()));
-                        } else {
-                            out.invalid_keypath_signatures += 1;
-                        }
+                        out.verified_keypath_signatures += 1;
+                        let signer = hex::encode(key.serialize());
+                        let r = hex::encode(&bytes[..32]);
+                        signers.entry(signer).or_default().commitments
+                            .entry(r).or_default().insert(hex::encode(digest));
                     }
                 }
             }
@@ -225,4 +234,66 @@ pub fn scan_range(base: &str, start: u32, end: u32) -> Result<ChainReport, Chain
         .filter(|stats| stats.commitments.values().any(|messages| messages.len() > 1))
         .count();
     Ok(out)
+}
+
+
+#[cfg(test)]
+mod verification_tests {
+    use super::*;
+    use bitcoin::{
+        absolute, transaction, Amount, OutPoint, ScriptBuf, Sequence, TxIn, TxOut, Witness,
+    };
+    use bitcoin::secp256k1::{Keypair, SecretKey};
+
+    fn fixture(annex: Option<Vec<u8>>) -> (Transaction, Vec<TxOut>, Vec<u8>, Option<Vec<u8>>) {
+        let secp = Secp256k1::new();
+        let secret = SecretKey::from_slice(&[7u8; 32]).unwrap();
+        let keypair = Keypair::from_secret_key(&secp, &secret);
+        let (output_key, _) = keypair.x_only_public_key();
+        let mut script = vec![0x51, 0x20];
+        script.extend_from_slice(&output_key.serialize());
+        let prevouts = vec![TxOut {
+            value: Amount::from_sat(25_000),
+            script_pubkey: ScriptBuf::from_bytes(script),
+        }];
+        let tx = Transaction {
+            version: transaction::Version::TWO,
+            lock_time: absolute::LockTime::ZERO,
+            input: vec![TxIn {
+                previous_output: OutPoint { txid: Txid::from_byte_array([3u8; 32]), vout: 0 },
+                script_sig: ScriptBuf::new(),
+                sequence: Sequence::MAX,
+                witness: Witness::new(),
+            }],
+            output: vec![TxOut { value: Amount::from_sat(24_000), script_pubkey: ScriptBuf::new() }],
+        };
+        let annex_ref = annex.as_deref().map(bitcoin::sighash::Annex::new).transpose().unwrap();
+        let mut cache = SighashCache::new(&tx);
+        let digest = cache.taproot_signature_hash(
+            0, &Prevouts::All(&prevouts), annex_ref, None, TapSighashType::Default,
+        ).unwrap().to_byte_array();
+        let signature = secp.sign_schnorr(&Message::from_digest(digest), &keypair);
+        let mut bytes = signature.as_ref().to_vec();
+        (tx, prevouts, bytes, annex)
+    }
+
+    #[test]
+    fn verifies_keypath_signature_with_resolved_prevout() {
+        let (tx, prevouts, signature, annex) = fixture(None);
+        assert!(verify_keypath_signature(&tx, 0, &prevouts, &signature, annex.as_deref()).is_some());
+    }
+
+    #[test]
+    fn rejects_signature_when_prevout_amount_is_changed() {
+        let (tx, mut prevouts, signature, annex) = fixture(None);
+        prevouts[0].value = Amount::from_sat(25_001);
+        assert!(verify_keypath_signature(&tx, 0, &prevouts, &signature, annex.as_deref()).is_none());
+    }
+
+    #[test]
+    fn verifies_annex_committed_keypath_signature() {
+        let annex = vec![0x50, 0x01, 0x02];
+        let (tx, prevouts, signature, annex) = fixture(Some(annex));
+        assert!(verify_keypath_signature(&tx, 0, &prevouts, &signature, annex.as_deref()).is_some());
+    }
 }
