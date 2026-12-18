@@ -2,6 +2,8 @@ use crate::{Observation, SignatureScheme};
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+type BucketCounts = HashMap<(String, SignatureScheme), BTreeMap<&'static str, (usize, usize)>>;
+
 /// A deliberately aggregate-only view of signer cohorts. Individual signer
 /// identifiers are used only as in-memory grouping keys and are never serialized.
 #[derive(Debug, Clone, Serialize)]
@@ -67,7 +69,7 @@ pub fn analyze_cohorts(items: &[Observation]) -> CohortSummary {
     }
 
     let mut cohorts: BTreeMap<(String, SignatureScheme), CohortAggregate> = BTreeMap::new();
-    let mut buckets: HashMap<(String, SignatureScheme), BTreeMap<&'static str, (usize, usize)>> = HashMap::new();
+    let mut buckets: BucketCounts = HashMap::new();
     let mut repeated_total = 0usize;
 
     for ((chain, scheme, _signer), stats) in &signers {
