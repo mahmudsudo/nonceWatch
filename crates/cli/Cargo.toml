@@ -10,3 +10,4 @@ path="src/main.rs"
 anyhow.workspace=true
 clap.workspace=true
 noncewatch-core={path="../core"}
+serde_json.workspace=true
