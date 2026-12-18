@@ -270,7 +270,7 @@ mod verification_tests {
         let digest = cache.taproot_signature_hash(
             0, &Prevouts::All(&prevouts), annex_ref, None, TapSighashType::Default,
         ).unwrap().to_byte_array();
-        let signature = secp.sign_schnorr(&Message::from_digest(digest), &keypair);
+        let signature = secp.sign_schnorr_no_aux_rand(&Message::from_digest(digest), &keypair);
         let bytes = signature.as_ref().to_vec();
         (tx, prevouts, bytes, annex)
     }
