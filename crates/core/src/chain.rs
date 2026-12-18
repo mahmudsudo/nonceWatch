@@ -200,7 +200,6 @@ pub fn scan_range(base: &str, start: u32, end: u32) -> Result<ChainReport, Chain
                         Ok(prevouts) => prevouts,
                         Err(_) => {
                             out.prevout_resolution_failures += keypath_inputs.len();
-                            offset += 1;
                             continue;
                         }
                     };
