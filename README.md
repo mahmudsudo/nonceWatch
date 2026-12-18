@@ -1,19 +1,19 @@
 # NonceWatch
 
-NonceWatch is a Rust-first, defensive research scanner for studying nonce behavior in publicly observable digital signatures. It ingests normalized signature observations, validates their structure, identifies exact public nonce-commitment reuse candidates, and emits deterministic, privacy-conscious JSON reports.
+NonceWatch is a Rust-first, defensive research scanner for studying nonce behavior in publicly observable digital signatures. It ingests normalized signature observations, validates their structure, identifies exact public nonce-commitment reuse candidates, and emits reproducible JSON reports.
 
-> **Scope:** detection and reproducible research only. NonceWatch does not recover private keys, construct transactions, or publish exploitable wallet target lists. A statistical anomaly is not proof of a vendor defect or device attribution.
+> **Scope:** detection and statistical validation only. NonceWatch does not recover private keys, construct transactions, or publish exploitable wallet target lists. A statistical anomaly is not proof of a vendor defect or device attribution.
 
 ## Current implementation
 
 - Cargo workspace with a reusable core library and CLI.
 - Bounded JSONL ingestion and required-field validation.
 - Exact repeated nonce-commitment candidate detection, scoped by chain, signature scheme, and public key.
-- Fingerprinted public-key and nonce-commitment identifiers in reports.
+- Aggregate-only signer cohort analysis with signature-volume buckets; signer identifiers are used only in memory and are not serialized by the cohort command.
 - Synthetic fixture, unit tests, and GitHub Actions CI.
 - Raw Bitcoin transaction parser that extracts 64/65-byte Taproot witness signature candidates and records transaction/input provenance (not yet cryptographically verified).
 
-This is an initial foundation, not yet a full-chain scanner. It can parse a raw Bitcoin transaction and extract signature-shaped witness candidates, but does **not** yet resolve prevouts, reconstruct BIP341 sighashes, classify spend paths, cryptographically verify signatures, or claim historical chain coverage. See [docs/BITCOIN_EXTRACTION.md](docs/BITCOIN_EXTRACTION.md).
+The Bitcoin parser does **not** yet resolve prevouts, reconstruct BIP341 sighashes, classify spend paths, cryptographically verify signatures, or claim historical chain coverage. See [docs/BITCOIN_EXTRACTION.md](docs/BITCOIN_EXTRACTION.md).
 
 ## Quick start
 
@@ -24,7 +24,7 @@ cargo test --workspace
 cargo run -p noncewatch-cli -- --help
 cargo run -p noncewatch-cli -- validate --input examples/sample-signatures.jsonl
 cargo run -p noncewatch-cli -- scan --input examples/sample-signatures.jsonl --output report.json
-# Raw transaction hex file (one serialized transaction)
+cargo run -p noncewatch-cli -- cohort --input examples/sample-signatures.jsonl --output cohort-report.json
 cargo run -p noncewatch-cli -- bitcoin-tx --input transaction.hex --output extracted.json
 ```
 
@@ -32,21 +32,19 @@ Input schema: [docs/INPUT_FORMAT.md](docs/INPUT_FORMAT.md).
 
 ## Targeted Ledger investigation
 
-NonceWatch now includes a machine-readable scope registry at [`data/affected-ledger-scope.json`](data/affected-ledger-scope.json). It records the Ledger-disclosed affected Schnorr applications, known Bitcoin Taproot version boundary, mitigation dates, and attribution limitations. For Bitcoin, Taproot transactions before the Bitcoin app 2.6.0 release are a **historical scope prefilter only**; transaction timestamps do not identify the signing device or app version. The other affected ecosystems require their own chain-specific ingestion adapters. The reported `000001` suffix belongs to the secret nonce scalar and is not a filter on the public BIP340 `r` field.
+NonceWatch includes a machine-readable scope registry at [`data/affected-ledger-scope.json`](data/affected-ledger-scope.json). It records the Ledger-disclosed affected Schnorr applications, known Bitcoin Taproot version boundary, mitigation dates, and attribution limitations. For Bitcoin, Taproot transactions before the Bitcoin app 2.6.0 release are a **historical scope prefilter only**; transaction timestamps do not identify the signing device or app version. The reported `000001` suffix belongs to the secret nonce scalar and is not a filter on the public BIP340 `r` field.
 
-## Scientific guardrails
+## Cohort analysis and scientific interpretation
 
-- BIP340's signature field `r` is the x-coordinate of the public nonce point `R`; it is **not** the secret nonce scalar `k`.
-- Do not infer nonce-scalar bit bias from the bits of `r`.
-- A repeated commitment is a candidate until signatures, message digests, and scheme-specific semantics are independently verified.
-- Chain data alone generally cannot identify the wallet, device, application, firmware, or vendor that produced a signature.
-- Reports use fingerprints rather than raw public-key/address target lists.
+The `cohort` command groups observations internally by chain, scheme, and public key, then emits only chain/scheme aggregates: signer-group counts, observation counts, distinct-message and public-commitment totals, repeated-commitment group counts, and signature-volume buckets (1, 2–4, 5–9, 10+). No public key, address, signer fingerprint, or per-signer row is included in that report.
+
+These are descriptive statistics, not proof of nonce-scalar bias. For BIP340, `r` is the x-coordinate of the public nonce point `R`, not the secret nonce scalar `k`; its low bits cannot be used as a direct test for the reported six-bit secret-scalar pattern. A repeated public commitment across distinct messages is a separate anomaly that must be independently verified. Statistical claims require verified signatures and correctly reconstructed message digests, a pre-registered null hypothesis, appropriate controls, confidence intervals, and correction for multiple testing. Chain data alone cannot attribute a signature to Ledger hardware, firmware, or an app version.
 
 ## Roadmap
 
-1. **Bitcoin correctness:** transaction/witness parser, key-path versus script-path handling, annex and sighash handling, BIP340 verification, BIP341/BIP342 message reconstruction, and known-answer fixtures.
+1. **Bitcoin correctness:** key-path versus script-path handling, annex and sighash handling, BIP340 verification, BIP341/BIP342 message reconstruction, and known-answer fixtures.
 2. **Scale:** resumable block-range ingestion, checkpoints, bounded concurrency, retry/backoff, provenance, and deterministic deduplication.
-3. **Research:** statistical tests with explicit null hypotheses, multiple-testing correction, confidence intervals, synthetic controls, and independent replication.
+3. **Research:** pre-registered statistical tests, multiple-testing correction, confidence intervals, synthetic controls, and independent replication.
 4. **More ecosystems:** adapter interfaces for ECDSA, Ed25519, and other chains after scheme-specific validation is implemented.
 5. **Delivery:** reproducible datasets/manifests, privacy-preserving reports, dashboard, and deployment.
 
