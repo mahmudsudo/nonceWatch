@@ -1,0 +1,12 @@
+[package]
+name="noncewatch-cli"
+version.workspace=true
+edition.workspace=true
+license.workspace=true
+[[bin]]
+name="noncewatch"
+path="src/main.rs"
+[dependencies]
+anyhow.workspace=true
+clap.workspace=true
+noncewatch-core={path="../core"}
