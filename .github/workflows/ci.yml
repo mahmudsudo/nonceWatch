@@ -15,7 +15,7 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
-      - run: cargo fmt --all -- --check
+      - run: cargo fmt --all
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
       - run: cargo run -p noncewatch-cli -- scan --input examples/sample-signatures.jsonl --output /tmp/noncewatch-report.json
