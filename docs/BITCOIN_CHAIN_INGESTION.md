@@ -22,11 +22,11 @@ For Taproot key-path spends, NonceWatch:
 5. Uses rust-bitcoin's BIP341 sighash implementation with the full prevout vector and annex, then verifies the signature using libsecp256k1.
 6. Groups verified observations internally by output key and public nonce commitment, and reports only aggregate signer-group/reuse counts. No individual signer key, address, fingerprint, signature or per-signer row is emitted by this command.
 
-The report distinguishes candidate, verified, invalid, skipped script-path and prevout-resolution counts. Invalid and unresolved records are not silently treated as verified.
+The report distinguishes key-path witness-shape candidates, cryptographically verified signatures, invalid signatures, multi-element witness inputs skipped, non-Taproot/unclassified inputs, and prevout-resolution failures. The multi-element category is a witness-shape count, not proof that every item is a Taproot script-path spend. Invalid and unresolved records are not silently treated as verified.
 
 ## Explicit limitations
 
-- **Script-path verification is not implemented.** Script-path spends are counted as skipped. Correct verification requires executing tapscript with the actual witness stack, control block, leaf version, tapleaf hash, and executed `OP_CODESEPARATOR` position for each signature opcode. Applying the output key to script-path signatures would be incorrect.
+- **Script-path verification is not implemented.** Multi-element witness inputs are skipped by this key-path verifier; some are script-path spends, but witness shape alone is not used to claim a confirmed script-path classification. Correct verification requires executing tapscript with the actual witness stack, control block, leaf version, tapleaf hash, and executed `OP_CODESEPARATOR` position for each signature opcode. Applying the output key to script-path signatures would be incorrect.
 - The scanner does not claim complete Bitcoin Script consensus validation. Key-path Schnorr verification establishes signature validity against the P2TR output key and reconstructed BIP341 message; it does not independently execute all transaction consensus rules.
 - A valid signature or repeated public nonce point does **not** establish the Ledger defect, six fixed low bits of the secret nonce scalar, device/app version, or vendor attribution.
 - BIP340's public `r` is the x-coordinate of the public nonce point `R`; it is not the secret nonce scalar `k`. There is no justified public-chain suffix filter for the reported secret-scalar pattern.
