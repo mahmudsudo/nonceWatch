@@ -11,8 +11,9 @@ NonceWatch is a Rust-first, defensive research scanner for studying nonce behavi
 - Exact repeated nonce-commitment candidate detection, scoped by chain, signature scheme, and public key.
 - Fingerprinted public-key and nonce-commitment identifiers in reports.
 - Synthetic fixture, unit tests, and GitHub Actions CI.
+- Raw Bitcoin transaction parser that extracts 64/65-byte Taproot witness signature candidates and records transaction/input provenance (not yet cryptographically verified).
 
-This is an initial foundation, not yet a full-chain scanner. It does **not** currently extract Bitcoin transactions, reconstruct BIP341 sighashes, cryptographically verify signatures, or claim historical chain coverage.
+This is an initial foundation, not yet a full-chain scanner. It can parse a raw Bitcoin transaction and extract signature-shaped witness candidates, but does **not** yet resolve prevouts, reconstruct BIP341 sighashes, classify spend paths, cryptographically verify signatures, or claim historical chain coverage. See [docs/BITCOIN_EXTRACTION.md](docs/BITCOIN_EXTRACTION.md).
 
 ## Quick start
 
@@ -23,6 +24,8 @@ cargo test --workspace
 cargo run -p noncewatch-cli -- --help
 cargo run -p noncewatch-cli -- validate --input examples/sample-signatures.jsonl
 cargo run -p noncewatch-cli -- scan --input examples/sample-signatures.jsonl --output report.json
+# Raw transaction hex file (one serialized transaction)
+cargo run -p noncewatch-cli -- bitcoin-tx --input transaction.hex --output extracted.json
 ```
 
 Input schema: [docs/INPUT_FORMAT.md](docs/INPUT_FORMAT.md).
