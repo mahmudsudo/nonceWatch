@@ -30,6 +30,10 @@ cargo run -p noncewatch-cli -- bitcoin-tx --input transaction.hex --output extra
 
 Input schema: [docs/INPUT_FORMAT.md](docs/INPUT_FORMAT.md).
 
+## Targeted Ledger investigation
+
+NonceWatch now includes a machine-readable scope registry at [`data/affected-ledger-scope.json`](data/affected-ledger-scope.json). It records the Ledger-disclosed affected Schnorr applications, known Bitcoin Taproot version boundary, mitigation dates, and attribution limitations. For Bitcoin, Taproot transactions before the Bitcoin app 2.6.0 release are a **historical scope prefilter only**; transaction timestamps do not identify the signing device or app version. The other affected ecosystems require their own chain-specific ingestion adapters. The reported `000001` suffix belongs to the secret nonce scalar and is not a filter on the public BIP340 `r` field.
+
 ## Scientific guardrails
 
 - BIP340's signature field `r` is the x-coordinate of the public nonce point `R`; it is **not** the secret nonce scalar `k`.
