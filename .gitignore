@@ -1,0 +1,6 @@
+/target
+*.sqlite
+*.db
+*.parquet
+.env
+.DS_Store
