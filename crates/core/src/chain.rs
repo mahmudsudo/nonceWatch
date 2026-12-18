@@ -29,7 +29,7 @@ pub struct ChainReport {
     pub keypath_candidates_total: usize,
     pub verified_keypath_signatures: usize,
     pub invalid_keypath_signatures: usize,
-    pub script_path_inputs_skipped: usize,
+    pub multi_element_witness_inputs_skipped: usize,
     pub non_taproot_or_unclassified_inputs: usize,
     pub prevout_resolution_failures: usize,
     pub signer_groups_total: usize,
@@ -116,7 +116,7 @@ pub fn scan_range(base: &str, start: u32, end: u32) -> Result<ChainReport, Chain
         schema_version: 2, provider: base.into(), start_height: start, end_height: end,
         blocks_scanned: 0, transactions_scanned: 0, transactions_with_keypath_candidates: 0,
         keypath_candidates_total: 0, verified_keypath_signatures: 0,
-        invalid_keypath_signatures: 0, script_path_inputs_skipped: 0,
+        invalid_keypath_signatures: 0, multi_element_witness_inputs_skipped: 0,
         non_taproot_or_unclassified_inputs: 0, prevout_resolution_failures: 0,
         signer_groups_total: 0, signer_groups_with_repeated_public_commitments: 0,
         caveats: vec![
@@ -154,7 +154,7 @@ pub fn scan_range(base: &str, start: u32, end: u32) -> Result<ChainReport, Chain
                     if stack.len() == 1 && (stack[0].len() == 64 || stack[0].len() == 65) {
                         keypath_inputs.push((index, stack[0].to_vec(), annex));
                     } else if stack.len() >= 2 {
-                        out.script_path_inputs_skipped += 1;
+                        out.multi_element_witness_inputs_skipped += 1;
                     } else {
                         out.non_taproot_or_unclassified_inputs += 1;
                     }
@@ -174,7 +174,7 @@ pub fn scan_range(base: &str, start: u32, end: u32) -> Result<ChainReport, Chain
                         let prevout = &prevouts[input_index];
                         let script = prevout.script_pubkey.as_bytes();
                         if !prevout.script_pubkey.is_p2tr() || script.len() != 34 {
-                            out.invalid_keypath_signatures += 1;
+                            out.non_taproot_or_unclassified_inputs += 1;
                             continue;
                         }
                         let key = match XOnlyPublicKey::from_slice(&script[2..34]) {
