@@ -13,6 +13,13 @@ enum Command {
     Scan { #[arg(short,long)] input: PathBuf, #[arg(short,long)] output: PathBuf },
     /// Produce signer-grouped cohort statistics without emitting signer identifiers.
     Cohort { #[arg(short,long)] input: PathBuf, #[arg(short,long)] output: PathBuf },
+    /// Fetch Bitcoin transactions directly from a public Esplora API and extract Taproot candidates.
+    BitcoinRange {
+        #[arg(long)] start_height: u32,
+        #[arg(long)] end_height: u32,
+        #[arg(short,long)] output: PathBuf,
+        #[arg(long, default_value="https://blockstream.info/api")] api_base: String,
+    },
     /// Validate normalized observations without running detection.
     Validate { #[arg(short,long)] input: PathBuf },
     /// Extract Taproot-sized signature candidates from one raw Bitcoin transaction hex file.
@@ -36,6 +43,14 @@ fn main() -> Result<()> {
             println!("observations={} signer_groups={} repeated_commitment_groups={} report={}",
                 summary.observations_total,summary.signer_groups_total,
                 summary.groups_with_repeated_public_commitments,output.display());
+        }
+        Command::BitcoinRange { start_height, end_height, output, api_base } => {
+            let report=noncewatch_core::scan_range(&api_base,start_height,end_height)?;
+            noncewatch_core::report::write_json(&report,&output)
+                .with_context(||format!("writing {}",output.display()))?;
+            println!("blocks={} transactions={} candidate_transactions={} candidates={} report={}",
+                report.blocks_scanned,report.transactions_scanned,
+                report.transactions_with_taproot_candidates,report.candidates_total,output.display());
         }
         Command::Validate { input } => {
             let items=read_jsonl(&input).with_context(||format!("reading {}",input.display()))?;
