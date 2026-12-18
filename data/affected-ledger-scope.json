@@ -1,0 +1,105 @@
+{
+  "schema_version": 1,
+  "source": {
+    "title": "Ledger OS Randomness & Signatures: A Technical Report",
+    "url": "https://www.ledger.com/blog-os-randomness-signatures-technical-report",
+    "published": "2026-12-15"
+  },
+  "root_cause": {
+    "api": "cx_bn_rng()",
+    "secret_nonce_low_six_bits": "000001",
+    "affected_signing_mode": "Schnorr random-nonce mode using cx_bn_rng output directly",
+    "public_chain_field_filter": null,
+    "warning": "The 000001 suffix applies to the secret nonce scalar, not BIP340 signature r. It cannot be tested by checking r's low bits."
+  },
+  "affected_applications": [
+    {
+      "ecosystem": "bitcoin",
+      "application": "Ledger Bitcoin",
+      "signature_scheme": "BIP340",
+      "scope": "Taproot signatures only",
+      "affected_versions": {
+        "most_devices": "2.5.1 and earlier",
+        "ledger_nano_s": "2.2.9"
+      },
+      "mitigation_version": "2.6.0",
+      "mitigation_release_date": "2026-11-12",
+      "on_chain_prefilter": {
+        "script_family": "P2TR",
+        "earliest_time": null,
+        "latest_time_exclusive": "2026-11-12T00:00:00Z",
+        "time_is_proxy_only": true
+      },
+      "attribution": "not_observable_from_transaction_alone"
+    },
+    {
+      "ecosystem": "kaspa",
+      "application": "Ledger Kaspa",
+      "signature_scheme": "Schnorr",
+      "scope": "Signatures made through affected Ledger device app in random-nonce mode",
+      "mitigation_release_date": "2026-12-11",
+      "on_chain_prefilter": null,
+      "attribution": "not_observable_from_chain_data_alone"
+    },
+    {
+      "ecosystem": "qtum",
+      "application": "Ledger Qtum",
+      "signature_scheme": "Schnorr",
+      "scope": "Signatures made through affected Ledger device app in random-nonce mode",
+      "mitigation_release_date": "2026-12-11",
+      "on_chain_prefilter": null,
+      "attribution": "not_observable_from_chain_data_alone"
+    },
+    {
+      "ecosystem": "acre",
+      "application": "Ledger Acre",
+      "signature_scheme": "Schnorr",
+      "scope": "Signatures made through affected Ledger device app in random-nonce mode",
+      "mitigation_release_date": "2026-12-11",
+      "on_chain_prefilter": null,
+      "attribution": "not_observable_from_chain_data_alone"
+    },
+    {
+      "ecosystem": "babylon",
+      "application": "Ledger Babylon Vault",
+      "signature_scheme": "Schnorr",
+      "scope": "Signatures made through affected Ledger device app in random-nonce mode",
+      "mitigation_release_date": "2026-12-11",
+      "on_chain_prefilter": null,
+      "attribution": "not_observable_from_chain_data_alone"
+    },
+    {
+      "ecosystem": "core",
+      "application": "Ledger Core",
+      "signature_scheme": "Schnorr",
+      "scope": "Signatures made through affected Ledger device app in random-nonce mode",
+      "mitigation_release_date": "2026-12-11",
+      "on_chain_prefilter": null,
+      "attribution": "not_observable_from_chain_data_alone"
+    },
+    {
+      "ecosystem": "hashi",
+      "application": "Ledger Hashi",
+      "signature_scheme": "Schnorr",
+      "scope": "Signatures made through affected Ledger device app in random-nonce mode",
+      "mitigation_release_date": "2026-12-11",
+      "on_chain_prefilter": null,
+      "attribution": "not_observable_from_chain_data_alone"
+    },
+    {
+      "ecosystem": "solar",
+      "application": "Ledger Solar",
+      "signature_scheme": "Schnorr",
+      "scope": "Signatures made through affected Ledger device app in random-nonce mode",
+      "mitigation_release_date": "2026-12-11",
+      "on_chain_prefilter": null,
+      "attribution": "not_observable_from_chain_data_alone"
+    }
+  ],
+  "classification_policy": {
+    "historical_scope_match": "A chain, signature family, and time window compatible with an affected application; not proof of Ledger origin.",
+    "cryptographic_anomaly": "Requires independently validated signatures and a justified statistical/cryptographic test.",
+    "confirmed_vendor_attribution": "Requires external device, app-version, firmware, or controlled-test evidence.",
+    "never_infer_vulnerability_from_r_suffix": true
+  }
+}
