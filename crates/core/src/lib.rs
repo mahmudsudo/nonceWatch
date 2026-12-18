@@ -6,3 +6,4 @@ pub mod report;
 pub use detect::{analyze, Finding, FindingKind, ScanSummary};
 pub use ingest::{read_jsonl, IngestError};
 pub use model::{Observation, SignatureScheme};
+pub mod bitcoin;
