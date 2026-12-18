@@ -1,0 +1,3 @@
+{"chain":"bitcoin","scheme":"bip340","public_key":"02aabbcc","nonce_commitment":"11aa22bb","message_digest":"digest-one","signature":"signature-one","txid":"synthetic-tx-1","block_height":800001,"source":"synthetic-fixture"}
+{"chain":"bitcoin","scheme":"bip340","public_key":"02aabbcc","nonce_commitment":"11aa22bb","message_digest":"digest-two","signature":"signature-two","txid":"synthetic-tx-2","block_height":800002,"source":"synthetic-fixture"}
+{"chain":"bitcoin","scheme":"bip340","public_key":"02ddeeff","nonce_commitment":"33cc44dd","message_digest":"digest-three","signature":"signature-three","txid":"synthetic-tx-3","block_height":800003,"source":"synthetic-fixture"}
