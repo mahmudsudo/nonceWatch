@@ -1,20 +1,39 @@
-# Bitcoin blockchain ingestion
+# Bitcoin blockchain ingestion and verification
 
-NonceWatch can fetch Bitcoin mainnet data directly from a public Esplora-compatible API. It does not require the researcher to supply a transaction list or signature file.
+NonceWatch fetches Bitcoin mainnet data directly from a public Esplora-compatible API. No transaction list or signature file is required for the chain scan.
 
 ```bash
 cargo run -p noncewatch-cli -- bitcoin-range \
   --start-height 900000 \
   --end-height 900001 \
-  --output chain-candidates.json
+  --output chain-report.json
 ```
 
-The default provider is Blockstream's public Esplora API. An alternative compatible endpoint can be supplied with `--api-base`. Each run is capped at 100 inclusive blocks to limit accidental provider load; scan larger historical windows in explicit bounded batches. Provider rate limits and availability apply.
+The default provider is Blockstream's public Esplora API. Use `--api-base` for another compatible endpoint. Each run is capped at 100 inclusive blocks. The scanner paginates block transactions, downloads raw transactions and resolves every referenced prevout transaction/output needed by candidate key-path spends. Previous transactions are cached within the scan to reduce repeated requests; requests are deliberately paced to reduce provider load.
 
-The scanner resolves block hashes, paginates block transaction IDs, downloads each raw transaction, and extracts 64/65-byte witness elements as Taproot signature-shaped candidates. The report records block-range and transaction totals plus candidate transaction provenance. No manually prepared signature input is needed for this path.
+## What is verified
 
-## Current correctness boundary
+For Taproot key-path spends, NonceWatch:
 
-This is blockchain ingestion plus candidate extraction, **not yet verified signature analysis**. It does not yet fetch and associate every input's prevout amount and scriptPubKey, handle annex and script-path semantics, reconstruct BIP341/BIP342 sighashes, or verify BIP340 signatures. Candidate counts must not be used as evidence of secret nonce bias.
+1. Identifies the key-path witness shape and removes a valid annex from the witness stack when present.
+2. Resolves the complete ordered prevout vector, including each spent output's amount and scriptPubKey.
+3. Confirms the spent output is P2TR and extracts its 32-byte output key.
+4. Parses the BIP340 signature and its Taproot sighash type (including the 64-byte default form and valid explicit 65-byte forms).
+5. Uses rust-bitcoin's BIP341 sighash implementation with the full prevout vector and annex, then verifies the signature using libsecp256k1.
+6. Groups verified observations internally by output key and public nonce commitment, and reports only aggregate signer-group/reuse counts. No individual signer key, address, fingerprint, signature or per-signer row is emitted by this command.
 
-The next correctness stage is to fetch each input's referenced previous transaction/output, preserve complete spend context, reconstruct the exact signature message, and verify signatures against the correct x-only signing key. Statistical tests should only consume verified observations. Blockchain data alone cannot identify Ledger hardware, firmware, or app version.
+The report distinguishes candidate, verified, invalid, skipped script-path and prevout-resolution counts. Invalid and unresolved records are not silently treated as verified.
+
+## Explicit limitations
+
+- **Script-path verification is not implemented.** Script-path spends are counted as skipped. Correct verification requires executing tapscript with the actual witness stack, control block, leaf version, tapleaf hash, and executed `OP_CODESEPARATOR` position for each signature opcode. Applying the output key to script-path signatures would be incorrect.
+- The scanner does not claim complete Bitcoin Script consensus validation. Key-path Schnorr verification establishes signature validity against the P2TR output key and reconstructed BIP341 message; it does not independently execute all transaction consensus rules.
+- A valid signature or repeated public nonce point does **not** establish the Ledger defect, six fixed low bits of the secret nonce scalar, device/app version, or vendor attribution.
+- BIP340's public `r` is the x-coordinate of the public nonce point `R`; it is not the secret nonce scalar `k`. There is no justified public-chain suffix filter for the reported secret-scalar pattern.
+- A public Esplora provider may rate-limit, be unavailable, or return incomplete data. Preserve the provider and scanned height range when reproducing a result. Large historical studies should use a self-hosted, independently validated indexer and checkpointed ranges.
+
+## Interpretation
+
+Exact repeated public nonce commitments across distinct verified message digests are a cryptographic anomaly worth investigation. This scanner reports only anonymized aggregate counts and does not recover keys or expose target lists. It does not perform nonce-scalar recovery or claim that a statistical anomaly proves a vendor-specific vulnerability.
+
+For the reported six-bit secret-scalar bias, a valid statistical test needs a justified observable tied to the secret scalar or controlled signatures generated by the affected signing implementation. Public BIP340 signatures do not expose that scalar. Do not substitute the low bits of public `r`, or raw counts of arbitrary witness elements, as a proxy test.
