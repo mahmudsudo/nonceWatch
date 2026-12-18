@@ -11,9 +11,9 @@ NonceWatch is a Rust-first, defensive research scanner for studying nonce behavi
 - Exact repeated nonce-commitment candidate detection, scoped by chain, signature scheme, and public key.
 - Aggregate-only signer cohort analysis with signature-volume buckets; signer identifiers are used only in memory and are not serialized by the cohort command.
 - Synthetic fixture, unit tests, and GitHub Actions CI.
-- Raw Bitcoin transaction parser that extracts 64/65-byte Taproot witness signature candidates and records transaction/input provenance (not yet cryptographically verified).
+- Public Esplora blockchain ingestion that fetches block transactions automatically, then extracts 64/65-byte Taproot witness signature candidates (not yet cryptographically verified).
 
-The Bitcoin parser does **not** yet resolve prevouts, reconstruct BIP341 sighashes, classify spend paths, cryptographically verify signatures, or claim historical chain coverage. See [docs/BITCOIN_EXTRACTION.md](docs/BITCOIN_EXTRACTION.md).
+The blockchain ingestion path fetches transactions directly from a public Esplora endpoint. It does **not** yet resolve prevouts, reconstruct BIP341 sighashes, classify spend paths, cryptographically verify signatures, or claim complete historical chain coverage. See [docs/BITCOIN_CHAIN_INGESTION.md](docs/BITCOIN_CHAIN_INGESTION.md). See [docs/BITCOIN_EXTRACTION.md](docs/BITCOIN_EXTRACTION.md).
 
 ## Quick start
 
@@ -25,6 +25,8 @@ cargo run -p noncewatch-cli -- --help
 cargo run -p noncewatch-cli -- validate --input examples/sample-signatures.jsonl
 cargo run -p noncewatch-cli -- scan --input examples/sample-signatures.jsonl --output report.json
 cargo run -p noncewatch-cli -- cohort --input examples/sample-signatures.jsonl --output cohort-report.json
+# Fetch Bitcoin mainnet directly (bounded inclusive block range)
+cargo run -p noncewatch-cli -- bitcoin-range --start-height 900000 --end-height 900001 --output chain-candidates.json
 cargo run -p noncewatch-cli -- bitcoin-tx --input transaction.hex --output extracted.json
 ```
 
