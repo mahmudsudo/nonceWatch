@@ -209,7 +209,7 @@ pub fn scan_range(base: &str, start: u32, end: u32) -> Result<ChainReport, Chain
                             let signer = hex::encode(key.serialize());
                             let r = hex::encode(&sig_bytes[..32]);
                             signers.entry(signer).or_default().commitments
-                                .entry(r).or_default().insert(hex::encode(sighash.as_ref()));
+                                .entry(r).or_default().insert(hex::encode(sighash.to_byte_array()));
                         } else {
                             out.invalid_keypath_signatures += 1;
                         }
