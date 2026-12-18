@@ -57,11 +57,10 @@ fn get_json<T: for<'a> serde::Deserialize<'a>>(
 fn decode_tx(raw: &[u8]) -> Result<Transaction, ChainError> {
     deserialize(raw).map_err(|e| ChainError::Parse(e.to_string()))
 }
-fn has_annex(stack: &mut Vec<&[u8]>) -> bool {
+fn take_annex(stack: &mut Vec<&[u8]>) -> Option<Vec<u8>> {
     if stack.len() >= 2 && stack.last().is_some_and(|last| last.first() == Some(&0x50)) {
-        stack.pop();
-        true
-    } else { false }
+        stack.pop().map(|annex| annex.to_vec())
+    } else { None }
 }
 
 /// Resolve a transaction's complete prevout vector. Cache previous transactions so
@@ -151,7 +150,7 @@ pub fn scan_range(base: &str, start: u32, end: u32) -> Result<ChainReport, Chain
                 let mut keypath_inputs = Vec::new();
                 for (index, input) in tx.input.iter().enumerate() {
                     let mut stack: Vec<&[u8]> = input.witness.iter().collect();
-                    let annex = has_annex(&mut stack);
+                    let annex = take_annex(&mut stack);
                     if stack.len() == 1 && (stack[0].len() == 64 || stack[0].len() == 65) {
                         keypath_inputs.push((index, stack[0].to_vec(), annex));
                     } else if stack.len() >= 2 {
@@ -170,7 +169,7 @@ pub fn scan_range(base: &str, start: u32, end: u32) -> Result<ChainReport, Chain
                             continue;
                         }
                     };
-                    for (input_index, bytes, has_annex) in keypath_inputs {
+                    for (input_index, bytes, annex) in keypath_inputs {
                         out.keypath_candidates_total += 1;
                         let prevout = &prevouts[input_index];
                         let script = prevout.script_pubkey.as_bytes();
@@ -198,12 +197,7 @@ pub fn scan_range(base: &str, start: u32, end: u32) -> Result<ChainReport, Chain
                         let mut cache = SighashCache::new(&tx);
                         let sighash = match cache.taproot_signature_hash(
                             input_index, &Prevouts::All(&prevouts),
-                            if has_annex {
-                                let mut stack: Vec<&[u8]> = tx.input[input_index].witness.iter().collect();
-                                let _ = has_annex(&mut stack);
-                                stack.last().and_then(|_| tx.input[input_index].witness.last())
-                                    .and_then(|a| bitcoin::sighash::Annex::new(a).ok())
-                            } else { None },
+                            annex.as_deref().and_then(|bytes| bitcoin::sighash::Annex::new(bytes).ok()),
                             None, sighash_type,
                         ) {
                             Ok(hash) => hash,
