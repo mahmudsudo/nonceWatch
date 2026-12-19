@@ -54,6 +54,19 @@ The sample start date above is illustrative only; it is **not** an assertion abo
 
 This is a reproducible approximate calendar-time boundary, not an exact mapping from wall-clock time to transaction inclusion time. MTP is a consensus rule derived from recent block timestamps; it can lag actual block timestamps. Preserve the plan JSON and use its exact heights for the subsequent checkpointed scan. The planner rejects providers that omit `mediantime` rather than silently falling back to a non-monotonic field. The UTC input format is exactly `YYYY-MM-DDTHH:MM:SSZ`.
 
+For the wider Nano S historical window, use the same carefully justified start date but a separate output and checkpoint, ending just before the 11 December 2026 mitigation:
+
+```bash
+cargo run -p noncewatch-cli -- bitcoin-scan-window \
+  --start-utc 2026-10-01T00:00:00Z \
+  --end-utc 2026-12-10T23:59:59Z \
+  --batch-size 25 \
+  --checkpoint data/checkpoints/ledger-nano-s-window.json \
+  --output-dir data/reports/ledger-nano-s-window
+```
+
+The start date in this example is still illustrative. Because a public transaction does not reveal the device model, the wider range must not be interpreted as identifying Nano S signers.
+
 For a single-command workflow, `bitcoin-scan-window` resolves the dates, saves `window-plan.json` in the output directory, and begins the checkpointed scan:
 
 ```bash
