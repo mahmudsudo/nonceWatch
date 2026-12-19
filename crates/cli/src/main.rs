@@ -27,6 +27,15 @@ enum Command {
         #[arg(short, long)] output: Option<PathBuf>,
         #[arg(long, default_value="https://blockstream.info/api")] api_base: String,
     },
+    /// Resolve UTC dates and immediately run a resumable historical scan.
+    BitcoinScanWindow {
+        #[arg(long)] start_utc: String,
+        #[arg(long)] end_utc: String,
+        #[arg(long, default_value_t=25)] batch_size: u32,
+        #[arg(long)] checkpoint: PathBuf,
+        #[arg(long)] output_dir: PathBuf,
+        #[arg(long, default_value="https://blockstream.info/api")] api_base: String,
+    },
     /// Resume a public Esplora historical scan in checkpointed batches (max 100 blocks each).
     BitcoinResume {
         #[arg(long)] start_height: u32,
@@ -92,6 +101,24 @@ fn main() -> Result<()> {
             } else {
                 println!("{}", String::from_utf8(bytes)?);
             }
+        }
+        Command::BitcoinScanWindow { start_utc, end_utc, batch_size, checkpoint, output_dir, api_base } => {
+            let start = parse_utc_timestamp(&start_utc)?;
+            let end = parse_utc_timestamp(&end_utc)?;
+            let plan = noncewatch_core::chain::resolve_date_window(&api_base, start, end)?;
+            fs::create_dir_all(&output_dir)?;
+            let plan_path = output_dir.join("window-plan.json");
+            let temp_plan = plan_path.with_extension("json.tmp");
+            fs::write(&temp_plan, serde_json::to_vec_pretty(&plan)?)?;
+            fs::rename(&temp_plan, &plan_path)?;
+            println!("resolved UTC window to heights {}..={} (MTP {}..={}); plan={}",
+                plan.start_height, plan.end_height, plan.start_block_mediantime,
+                plan.end_block_mediantime, plan_path.display());
+            if plan.end_clamped_to_tip {
+                eprintln!("warning: requested end is beyond the current chain tip; scan ends at the observed tip");
+            }
+            run_resumable_scan(plan.start_height, plan.end_height, batch_size,
+                &checkpoint, &output_dir, &api_base)?;
         }
         Command::BitcoinResume { start_height, end_height, batch_size, checkpoint, output_dir, api_base } => {
             run_resumable_scan(start_height, end_height, batch_size, &checkpoint, &output_dir, &api_base)?;
