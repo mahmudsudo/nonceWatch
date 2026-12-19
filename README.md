@@ -58,7 +58,7 @@ Use `bitcoin-plan-window` to convert an explicit UTC interval into approximate b
 
 ## Run the historical pilot
 
-A manually triggered GitHub Actions workflow runs the two historical date windows independently, stores aggregate-only reports, and preserves checkpoints for retries. Follow [the historical pilot guide](docs/HISTORICAL_PILOT.md) to launch it and retrieve its artifacts. Choose the start date from documented affected-app history; the sample dates are not a claim about the vulnerability's first affected block.
+A manually triggered GitHub Actions workflow resolves both historical date windows and samples the final five blocks before each mitigation cutoff. It stores aggregate-only reports and checkpoints for retries. This is a bounded pipeline pilot, not a full historical census. Follow [the historical pilot guide](docs/HISTORICAL_PILOT.md) to launch it and retrieve its artifacts. Choose the start date from documented affected-app history; the sample date is not a claim about the vulnerability's first affected block.
 
 ## Cohort analysis and scientific interpretation
 
