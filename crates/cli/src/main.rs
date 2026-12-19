@@ -165,15 +165,16 @@ fn run_resumable_scan(
     }
 
     let mut next = checkpoint["next_height"].as_u64()
-        .context("checkpoint is missing a valid next_height")? as u32;
-    anyhow::ensure!(next >= start_height && next <= end_height.saturating_add(1),
+        .context("checkpoint is missing a valid next_height")?;
+    anyhow::ensure!(next >= u64::from(start_height) && next <= u64::from(end_height) + 1,
         "checkpoint next_height is outside the requested range");
 
-    while next <= end_height {
-        let batch_end = next.saturating_add(batch_size - 1).min(end_height);
-        println!("scanning heights {}..={}", next, batch_end);
-        let report = noncewatch_core::scan_range(api_base, next, batch_end)?;
-        let file_name = format!("batch-{}-{}.json", next, batch_end);
+    while next <= u64::from(end_height) {
+        let batch_start = u32::try_from(next)?;
+        let batch_end = u32::try_from((next + u64::from(batch_size) - 1).min(u64::from(end_height)))?;
+        println!("scanning heights {}..={}", batch_start, batch_end);
+        let report = noncewatch_core::scan_range(api_base, batch_start, batch_end)?;
+        let file_name = format!("batch-{}-{}.json", batch_start, batch_end);
         let report_path = output_dir.join(&file_name);
         let report_bytes = serde_json::to_vec_pretty(&report)?;
         let temp_report = report_path.with_extension("json.tmp");
@@ -183,7 +184,7 @@ fn run_resumable_scan(
         checkpoint["batches"].as_array_mut()
             .context("checkpoint batches must be an array")?
             .push(serde_json::json!({
-                "start_height": next,
+                "start_height": batch_start,
                 "end_height": batch_end,
                 "report_file": file_name,
                 "blocks_scanned": report.blocks_scanned,
@@ -192,9 +193,9 @@ fn run_resumable_scan(
                 "verified_signatures": report.verified_keypath_signatures,
                 "prevout_failures": report.prevout_resolution_failures
             }));
-        next = batch_end.saturating_add(1);
+        next = u64::from(batch_end) + 1;
         checkpoint["next_height"] = serde_json::json!(next);
-        checkpoint["complete"] = serde_json::json!(next > end_height);
+        checkpoint["complete"] = serde_json::json!(next > u64::from(end_height));
         let bytes = serde_json::to_vec_pretty(&checkpoint)?;
         let temp_checkpoint = checkpoint_path.with_extension("json.tmp");
         fs::write(&temp_checkpoint, bytes)?;
@@ -244,7 +245,7 @@ fn parse_utc_timestamp(value: &str) -> Result<u64> {
     let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
     let month_days = [31, if leap { 29 } else { 28 }, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
     anyhow::ensure!((1..=month_days[(month - 1) as usize]).contains(&day), "day is invalid for the selected month");
-    let adjusted_year = year - i64::from(month <= 2);
+    let adjusted_year = year - if month <= 2 { 1 } else { 0 };
     let era = if adjusted_year >= 0 { adjusted_year } else { adjusted_year - 399 } / 400;
     let year_of_era = adjusted_year - era * 400;
     let adjusted_month = month + if month > 2 { -3 } else { 9 };
