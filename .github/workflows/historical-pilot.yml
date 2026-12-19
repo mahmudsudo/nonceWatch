@@ -4,8 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       start_utc:
-        description: "Earliest UTC date supported by the affected-app history (YYYY-MM-DDTHH:MM:SSZ)"
+        description: "Illustrative starting point; change to the earliest date supported by affected-app history (UTC YYYY-MM-DDTHH:MM:SSZ)"
         required: true
+        default: "2026-10-01T00:00:00Z"
         type: string
       main_devices_end_utc:
         description: "Inclusive UTC endpoint before the most-device mitigation boundary"
