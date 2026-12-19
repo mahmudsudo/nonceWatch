@@ -9,7 +9,7 @@ cargo run -p noncewatch-cli -- bitcoin-range \
   --output chain-report.json
 ```
 
-The default provider is Blockstream's public Esplora API. Use `--api-base` for another compatible endpoint. Each run is capped at 100 inclusive blocks. The scanner paginates block transactions, downloads raw transactions and resolves every referenced prevout transaction/output needed by candidate key-path spends. Previous transactions are cached within the scan to reduce repeated requests; requests are deliberately paced to reduce provider load.
+The default provider is Blockstream's public Esplora API. Use `--api-base` for another compatible endpoint. Each run is capped at 100 inclusive blocks. The scanner paginates block transactions, downloads raw transactions and resolves every referenced prevout transaction/output needed by candidate key-path spends. Previous transactions are cached within the scan to reduce repeated requests; requests are paced at least one second apart. HTTP 429 and 5xx responses and connection/time-out failures are retried up to six attempts with exponential backoff; numeric Retry-After values are respected. A failed prevout lookup is counted and logged, not treated as verified. Other request failures stop the scan. This can take hours for a full block and public providers may still reject the workload. A local or dedicated Esplora-compatible indexer is recommended for large scans. Do not interpret a partial report as complete verification.
 
 ## What is verified
 
