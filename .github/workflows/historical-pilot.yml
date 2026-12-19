@@ -1,6 +1,10 @@
 name: Historical Bitcoin pilot
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/historical-pilot.yml
   workflow_dispatch:
     inputs:
       start_utc:
@@ -42,9 +46,9 @@ jobs:
       matrix:
         include:
           - cohort: most-devices
-            end_utc: ${{ inputs.main_devices_end_utc }}
+            end_utc: ${{ inputs.main_devices_end_utc || '2026-11-11T23:59:59Z' }}
           - cohort: nano-s
-            end_utc: ${{ inputs.nano_s_end_utc }}
+            end_utc: ${{ inputs.nano_s_end_utc || '2026-12-10T23:59:59Z' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -58,17 +62,17 @@ jobs:
           path: |
             data/checkpoints/
             data/reports/
-          key: noncewatch-pilot-${{ matrix.cohort }}-${{ inputs.start_utc }}-${{ matrix.end_utc }}-${{ inputs.pilot_blocks }}-${{ inputs.batch_size }}-${{ github.run_id }}
+          key: noncewatch-pilot-${{ matrix.cohort }}-${{ inputs.start_utc || '2026-10-01T00:00:00Z' }}-${{ matrix.end_utc }}-${{ inputs.pilot_blocks || 5 }}-${{ inputs.batch_size || 5 }}-${{ github.run_id }}
           restore-keys: |
-            noncewatch-pilot-${{ matrix.cohort }}-${{ inputs.start_utc }}-${{ matrix.end_utc }}-${{ inputs.pilot_blocks }}-${{ inputs.batch_size }}-
+            noncewatch-pilot-${{ matrix.cohort }}-${{ inputs.start_utc || '2026-10-01T00:00:00Z' }}-${{ matrix.end_utc }}-${{ inputs.pilot_blocks || 5 }}-${{ inputs.batch_size || 5 }}-
 
       - name: Resolve date window and scan
         shell: bash
         env:
-          START_UTC: ${{ inputs.start_utc }}
+          START_UTC: ${{ inputs.start_utc || '2026-10-01T00:00:00Z' }}
           END_UTC: ${{ matrix.end_utc }}
-          BATCH_SIZE: ${{ inputs.batch_size }}
-          PILOT_BLOCKS: ${{ inputs.pilot_blocks }}
+          BATCH_SIZE: ${{ inputs.batch_size || 5 }}
+          PILOT_BLOCKS: ${{ inputs.pilot_blocks || 5 }}
           COHORT: ${{ matrix.cohort }}
         run: |
           set -euo pipefail
@@ -114,7 +118,7 @@ jobs:
           path: |
             data/checkpoints/
             data/reports/
-          key: noncewatch-pilot-${{ matrix.cohort }}-${{ inputs.start_utc }}-${{ matrix.end_utc }}-${{ inputs.pilot_blocks }}-${{ inputs.batch_size }}-${{ github.run_id }}
+          key: noncewatch-pilot-${{ matrix.cohort }}-${{ inputs.start_utc || '2026-10-01T00:00:00Z' }}-${{ matrix.end_utc }}-${{ inputs.pilot_blocks || 5 }}-${{ inputs.batch_size || 5 }}-${{ github.run_id }}
 
       - name: Upload anonymized aggregate reports and checkpoint
         if: always()
