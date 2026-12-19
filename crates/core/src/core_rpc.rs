@@ -53,7 +53,10 @@ fn parse_prevouts(vins: &[Value]) -> Result<Vec<TxOut>, ChainError> {
         let prev = &vin["prevout"];
         let amount = prev["value"].as_number()
             .ok_or_else(|| ChainError::Parse("missing prevout value; getblock verbosity 3 requires undo data".into()))?;
-        let value = Amount::from_str_in(&amount.to_string(), Denomination::Bitcoin)
+        // JSON numbers may serialize small BTC values in scientific notation.
+        // Core amounts have at most eight decimal places.
+        let btc = amount.as_f64().ok_or_else(|| ChainError::Parse("invalid BTC amount".into()))?;
+        let value = Amount::from_str_in(&format!("{btc:.8}"), Denomination::Bitcoin)
             .map_err(|e| ChainError::Parse(format!("invalid prevout amount: {e}")))?;
         let script = prev["scriptPubKey"]["hex"].as_str()
             .ok_or_else(|| ChainError::Parse("missing prevout script".into()))?;
