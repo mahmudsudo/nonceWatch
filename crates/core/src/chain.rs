@@ -41,12 +41,47 @@ struct Block { tx_count: usize }
 #[derive(serde::Deserialize)]
 struct Tx { txid: String }
 
+// Pace every request, including prevout lookups, and retry transient failures.
+const REQUEST_INTERVAL: std::time::Duration = std::time::Duration::from_millis(1000);
+const MAX_ATTEMPTS: u32 = 6;
+const MAX_BACKOFF_SECS: u64 = 120;
+
+fn retry_delay(attempt: u32, retry_after: Option<&str>) -> std::time::Duration {
+    let backoff = 2u64.saturating_pow(attempt.min(7)).min(MAX_BACKOFF_SECS);
+    let server_delay = retry_after.and_then(|s| s.trim().parse::<u64>().ok()).unwrap_or(0);
+    std::time::Duration::from_secs(backoff.max(server_delay))
+}
+
 fn get_bytes(c: &reqwest::blocking::Client, url: &str) -> Result<Vec<u8>, ChainError> {
-    let response = c.get(url).send()?;
-    if !response.status().is_success() {
-        return Err(ChainError::Status { status: response.status(), url: url.to_owned() });
+    for attempt in 0..MAX_ATTEMPTS {
+        std::thread::sleep(REQUEST_INTERVAL);
+        match c.get(url).send() {
+            Ok(response) => {
+                let status = response.status();
+                if status.is_success() {
+                    return Ok(response.bytes()?.to_vec());
+                }
+                let transient = status == reqwest::StatusCode::TOO_MANY_REQUESTS
+                    || status.is_server_error();
+                if !transient || attempt + 1 == MAX_ATTEMPTS {
+                    return Err(ChainError::Status { status, url: url.to_owned() });
+                }
+                let delay = retry_delay(attempt + 1, response.headers()
+                    .get(reqwest::header::RETRY_AFTER).and_then(|v| v.to_str().ok()));
+                eprintln!("API returned {status}; retrying in {}s (attempt {}/{MAX_ATTEMPTS})", delay.as_secs(), attempt + 1);
+                std::thread::sleep(delay);
+            }
+            Err(error) => {
+                if attempt + 1 == MAX_ATTEMPTS || !(error.is_timeout() || error.is_connect()) {
+                    return Err(error.into());
+                }
+                let delay = retry_delay(attempt + 1, None);
+                eprintln!("API connection failed; retrying in {}s", delay.as_secs());
+                std::thread::sleep(delay);
+            }
+        }
     }
-    Ok(response.bytes()?.to_vec())
+    unreachable!("retry loop returns on final attempt")
 }
 fn get_json<T: for<'a> serde::Deserialize<'a>>(
     c: &reqwest::blocking::Client, url: &str,
@@ -172,7 +207,7 @@ pub fn scan_range(base: &str, start: u32, end: u32) -> Result<ChainReport, Chain
         let mut offset = 0usize;
         while offset < block.tx_count {
             let page: Vec<Tx> = get_json(&client, &format!("{base}/block/{hash}/txs/{offset}"))?;
-            if page.is_empty() { break; }
+            if page.is_empty() { return Err(ChainError::Parse(format!("unexpected empty transaction page at height {height}, offset {offset}"))); }
             for item in &page {
                 out.transactions_scanned += 1;
                 let raw = get_bytes(&client, &format!("{base}/tx/{}/raw", item.txid))?;
@@ -198,7 +233,8 @@ pub fn scan_range(base: &str, start: u32, end: u32) -> Result<ChainReport, Chain
                     out.transactions_with_keypath_candidates += 1;
                     let prevouts = match resolve_prevouts(&client, base, &tx, &mut prevout_cache) {
                         Ok(prevouts) => prevouts,
-                        Err(_) => {
+                        Err(error) => {
+                            eprintln!("Prevout resolution failed: {error}");
                             out.prevout_resolution_failures += keypath_inputs.len();
                             continue;
                         }
@@ -224,7 +260,7 @@ pub fn scan_range(base: &str, start: u32, end: u32) -> Result<ChainReport, Chain
                 }
             }
             offset += page.len();
-            std::thread::sleep(std::time::Duration::from_millis(80));
+
         }
     }
     out.signer_groups_total = signers.len();
@@ -293,5 +329,18 @@ mod verification_tests {
         let annex = vec![0x50, 0x01, 0x02];
         let (tx, prevouts, signature, annex) = fixture(Some(annex));
         assert!(verify_keypath_signature(&tx, 0, &prevouts, &signature, annex.as_deref()).is_some());
+    }
+}
+
+#[cfg(test)]
+mod retry_tests {
+    use super::*;
+
+    #[test]
+    fn backoff_respects_retry_after() {
+        assert_eq!(retry_delay(1, None).as_secs(), 2);
+        assert_eq!(retry_delay(3, Some("30")).as_secs(), 30);
+        assert_eq!(retry_delay(3, Some("invalid")).as_secs(), 8);
+        assert_eq!(retry_delay(20, None).as_secs(), MAX_BACKOFF_SECS);
     }
 }
