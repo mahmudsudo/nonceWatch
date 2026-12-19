@@ -52,6 +52,10 @@ Input schema: [docs/INPUT_FORMAT.md](docs/INPUT_FORMAT.md).
 
 NonceWatch includes a machine-readable scope registry at [`data/affected-ledger-scope.json`](data/affected-ledger-scope.json). It records the Ledger-disclosed affected Schnorr applications, known Bitcoin Taproot version boundary, mitigation dates, and attribution limitations. For Bitcoin, Taproot transactions before the Bitcoin app 2.6.0 release are a **historical scope prefilter only**; transaction timestamps do not identify the signing device or app version. The reported `000001` suffix belongs to the secret nonce scalar and is not a filter on the public BIP340 `r` field. The chain scanner does not claim to test that secret-scalar property.
 
+## Date-window planning
+
+Use `bitcoin-plan-window` to convert an explicit UTC interval into approximate block heights using Esplora's monotonic `mediantime` field. It avoids binary-searching non-monotonic individual block timestamps. The plan JSON records the requested time bounds, resolved heights, MTP values, provider, and tip height. This is a reproducible consensus-time proxy, not proof of the exact wall-clock inclusion time or Ledger app version. See [date-window planning](docs/BITCOIN_CHAIN_INGESTION.md#resolve-calendar-dates-to-block-heights).
+
 ## Cohort analysis and scientific interpretation
 
 The `cohort` command groups observations internally by chain, scheme, and public key, then emits only chain/scheme aggregates: signer-group counts, observation counts, distinct-message and public-commitment totals, repeated-commitment group counts, and signature-volume buckets (1, 2–4, 5–9, 10+). No public key, address, signer fingerprint, or per-signer row is included in that report.
