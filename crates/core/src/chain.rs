@@ -232,7 +232,6 @@ pub fn scan_range(base: &str, start: u32, end: u32) -> Result<ChainReport, Chain
                 }
             };
             for (input_index, bytes, annex) in keypath_inputs {
-                out.keypath_candidates_total += 1;
                 let Some((key, digest)) = verify_keypath_signature(
                     tx, input_index, &prevouts, &bytes, annex.as_deref(),
                 ) else {
