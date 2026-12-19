@@ -307,18 +307,19 @@ fn block_mediantime(
 
 /// Find the first height whose median-time-past is >= target. MTP is the
 /// monotonic consensus-time field; individual block timestamps are not monotonic.
-fn lower_bound_mtp(
-    client: &reqwest::blocking::Client,
-    base: &str,
+fn lower_bound_mtp_values<F>(
     target: u64,
     tip: u32,
-    cache: &mut HashMap<u32, u64>,
-) -> Result<u64, ChainError> {
+    mut mtp_at: F,
+) -> Result<u64, ChainError>
+where
+    F: FnMut(u32) -> Result<u64, ChainError>,
+{
     let mut low = 0u64;
     let mut high = u64::from(tip) + 1;
     while low < high {
         let mid = low + (high - low) / 2;
-        let mtp = block_mediantime(client, base, mid as u32, cache)?;
+        let mtp = mtp_at(mid as u32)?;
         if mtp < target {
             low = mid + 1;
         } else {
@@ -326,6 +327,18 @@ fn lower_bound_mtp(
         }
     }
     Ok(low)
+}
+
+fn lower_bound_mtp(
+    client: &reqwest::blocking::Client,
+    base: &str,
+    target: u64,
+    tip: u32,
+    cache: &mut HashMap<u32, u64>,
+) -> Result<u64, ChainError> {
+    lower_bound_mtp_values(target, tip, |height| {
+        block_mediantime(client, base, height, cache)
+    })
 }
 
 /// Resolve an inclusive UTC Unix-time window to approximate block-height bounds.
@@ -394,6 +407,24 @@ pub fn resolve_date_window(
     })
 }
 
+
+#[cfg(test)]
+mod date_window_tests {
+    use super::*;
+
+    #[test]
+    fn mtp_lower_bound_handles_equal_values_and_out_of_range_targets() {
+        let values = [100, 100, 110, 120, 120];
+        let resolve = |target| {
+            lower_bound_mtp_values(target, 4, |height| Ok(values[height as usize])).unwrap()
+        };
+        assert_eq!(resolve(99), 0);
+        assert_eq!(resolve(100), 0);
+        assert_eq!(resolve(101), 2);
+        assert_eq!(resolve(120), 3);
+        assert_eq!(resolve(121), 5);
+    }
+}
 
 #[cfg(test)]
 mod verification_tests {
