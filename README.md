@@ -25,10 +25,26 @@ cargo run -p noncewatch-cli -- --help
 cargo run -p noncewatch-cli -- validate --input examples/sample-signatures.jsonl
 cargo run -p noncewatch-cli -- scan --input examples/sample-signatures.jsonl --output report.json
 cargo run -p noncewatch-cli -- cohort --input examples/sample-signatures.jsonl --output cohort-report.json
-# Fetch Bitcoin mainnet directly (bounded inclusive block range)
+# Fetch Bitcoin mainnet through the public API (rate limited)
 cargo run -p noncewatch-cli -- bitcoin-range --start-height 900000 --end-height 900001 --output chain-candidates.json
 cargo run -p noncewatch-cli -- bitcoin-tx --input transaction.hex --output extracted.json
 ```
+
+### Bitcoin Core RPC (recommended for full-block scans)
+
+Start a synced Bitcoin Core node with RPC enabled and available block undo data. On Linux, using the default data directory:
+
+```bash
+bitcoind -server=1 -daemon
+bitcoin-cli getblockchaininfo
+cargo run -p noncewatch-cli -- bitcoin-core-range \
+  --start-height 900000 --end-height 900001 \
+  --cookie "$HOME/.bitcoin/.cookie" --output core-report.json
+```
+
+For a custom RPC endpoint use `--rpc-url http://127.0.0.1:8332`. Instead of a cookie, set `BITCOIN_RPC_USER` and `BITCOIN_RPC_PASSWORD` in the environment. Keep RPC bound to localhost; do not expose it to the internet.
+
+The node must have the requested blocks and undo data available. Pruned nodes may not retain them. Initial synchronization and historical block storage can require substantial disk space and time. See [Core RPC setup](docs/BITCOIN_CORE_RPC.md).
 
 Input schema: [docs/INPUT_FORMAT.md](docs/INPUT_FORMAT.md).
 
