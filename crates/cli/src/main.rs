@@ -165,21 +165,46 @@ fn run_resumable_scan(
         if !parent.as_os_str().is_empty() { fs::create_dir_all(parent)?; }
     }
 
+    let output_dir_id = output_dir.to_string_lossy().to_string();
     let mut checkpoint = if checkpoint_path.exists() {
-        let value: serde_json::Value = serde_json::from_slice(&fs::read(checkpoint_path)?)?;
-        anyhow::ensure!(value["schema_version"] == 1, "unsupported checkpoint schema");
+        let mut value: serde_json::Value = serde_json::from_slice(&fs::read(checkpoint_path)?)?;
+        let checkpoint_schema = value["schema_version"].as_u64()
+            .context("checkpoint is missing a schema_version")?;
+        anyhow::ensure!((1..=2).contains(&checkpoint_schema), "unsupported checkpoint schema");
         anyhow::ensure!(value["provider"] == api_base, "checkpoint provider differs; use the original provider or a new checkpoint");
         anyhow::ensure!(value["start_height"] == start_height, "checkpoint start height differs");
         anyhow::ensure!(value["end_height"] == end_height, "checkpoint end height differs");
         anyhow::ensure!(value["batch_size"] == batch_size, "checkpoint batch size differs");
+        if checkpoint_schema == 2 {
+            anyhow::ensure!(value["output_dir"] == output_dir_id,
+                "checkpoint output directory differs; use the original output directory or a new checkpoint");
+        } else {
+            let batches = value["batches"].as_array_mut()
+                .context("checkpoint batches must be an array")?;
+            for batch in batches {
+                let file_name = batch["report_file"].as_str()
+                    .context("legacy checkpoint batch is missing report_file")?;
+                let report_path = output_dir.join(file_name);
+                anyhow::ensure!(report_path.is_file(),
+                    "legacy checkpoint report {} is missing; restore the original output directory or start a new checkpoint",
+                    report_path.display());
+                let report: serde_json::Value = serde_json::from_slice(&fs::read(report_path)?)?;
+                batch["invalid_signatures"] = report["invalid_keypath_signatures"].clone();
+                batch["multi_element_witness_inputs_skipped"] = report["multi_element_witness_inputs_skipped"].clone();
+                batch["non_taproot_or_unclassified_inputs"] = report["non_taproot_or_unclassified_inputs"].clone();
+            }
+            value["schema_version"] = serde_json::json!(2);
+            value["output_dir"] = serde_json::json!(output_dir_id);
+        }
         value
     } else {
         serde_json::json!({
-            "schema_version": 1,
+            "schema_version": 2,
             "provider": api_base,
             "start_height": start_height,
             "end_height": end_height,
             "batch_size": batch_size,
+            "output_dir": output_dir_id,
             "next_height": start_height,
             "complete": false,
             "batches": []
