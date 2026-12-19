@@ -1,6 +1,6 @@
 //! Bitcoin Core RPC backend. Requires block undo data for getblock verbosity 3.
 use super::*;
-use bitcoin::{Amount, Denomination};
+use bitcoin::Amount;
 use serde_json::{json, Value};
 use std::path::Path;
 
@@ -48,16 +48,44 @@ impl RpcClient {
     }
 }
 
+fn btc_number_to_sats(number: &serde_json::Number) -> Result<u64, ChainError> {
+    // Parse decimal notation exactly; do not round BIP341 prevout amounts via f64.
+    let text = number.to_string();
+    if text.starts_with('-') { return Err(ChainError::Parse("negative BTC amount".into())); }
+    let (mantissa, exponent) = match text.find(['e', 'E']) {
+        Some(i) => (&text[..i], text[i + 1..].parse::<i32>()
+            .map_err(|_| ChainError::Parse("invalid BTC exponent".into()))?),
+        None => (text.as_str(), 0),
+    };
+    let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+    if whole.is_empty() && fraction.is_empty()
+        || !whole.bytes().chain(fraction.bytes()).all(|b| b.is_ascii_digit()) {
+        return Err(ChainError::Parse("invalid BTC amount".into()));
+    }
+    let mut sats = format!("{whole}{fraction}").parse::<u128>()
+        .map_err(|_| ChainError::Parse("BTC amount out of range".into()))?;
+    let shift = 8_i32 - fraction.len() as i32 + exponent;
+    if shift >= 0 {
+        sats = sats.checked_mul(10_u128.checked_pow(shift as u32)
+            .ok_or_else(|| ChainError::Parse("BTC amount out of range".into()))?)
+            .ok_or_else(|| ChainError::Parse("BTC amount out of range".into()))?;
+    } else {
+        let divisor = 10_u128.checked_pow((-shift) as u32)
+            .ok_or_else(|| ChainError::Parse("BTC amount has sub-satoshi precision".into()))?;
+        if sats % divisor != 0 {
+            return Err(ChainError::Parse("BTC amount has sub-satoshi precision".into()));
+        }
+        sats /= divisor;
+    }
+    u64::try_from(sats).map_err(|_| ChainError::Parse("BTC amount out of range".into()))
+}
+
 fn parse_prevouts(vins: &[Value]) -> Result<Vec<TxOut>, ChainError> {
     vins.iter().map(|vin| {
         let prev = &vin["prevout"];
         let amount = prev["value"].as_number()
             .ok_or_else(|| ChainError::Parse("missing prevout value; getblock verbosity 3 requires undo data".into()))?;
-        // JSON numbers may serialize small BTC values in scientific notation.
-        // Core amounts have at most eight decimal places.
-        let btc = amount.as_f64().ok_or_else(|| ChainError::Parse("invalid BTC amount".into()))?;
-        let value = Amount::from_str_in(&format!("{btc:.8}"), Denomination::Bitcoin)
-            .map_err(|e| ChainError::Parse(format!("invalid prevout amount: {e}")))?;
+        let value = Amount::from_sat(btc_number_to_sats(amount)?);
         let script = prev["scriptPubKey"]["hex"].as_str()
             .ok_or_else(|| ChainError::Parse("missing prevout script".into()))?;
         let bytes = hex::decode(script).map_err(|e| ChainError::Parse(e.to_string()))?;
@@ -145,7 +173,18 @@ pub fn scan_core_range(rpc: &RpcClient, start: u32, end: u32) -> Result<ChainRep
 mod tests {
     use super::*;
     #[test]
-    fn parses_prevout_without_float_rounding() {
+    fn parses_btc_amounts_exactly_including_exponents() {
+        for (input, expected) in [("0.00000001", 1_u64), ("1.23456789", 123_456_789),
+            ("1e-8", 1), ("1e-7", 10), ("2.5e-3", 250_000), ("0", 0)] {
+            let number: serde_json::Number = input.parse().unwrap();
+            assert_eq!(btc_number_to_sats(&number).unwrap(), expected, "{input}");
+        }
+        let sub_sat: serde_json::Number = "0.000000001".parse().unwrap();
+        assert!(btc_number_to_sats(&sub_sat).is_err());
+    }
+
+    #[test]
+    fn parses_prevout_script_and_exact_value() {
         let vins = vec![json!({"prevout":{"value":0.00000001,"scriptPubKey":{"hex":"51"}}})];
         let outputs = parse_prevouts(&vins).unwrap();
         assert_eq!(outputs[0].value.to_sat(), 1);
