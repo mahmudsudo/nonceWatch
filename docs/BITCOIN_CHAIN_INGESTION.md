@@ -93,7 +93,7 @@ cargo run -p noncewatch-cli -- bitcoin-resume \
   --output-dir data/reports/ledger-window
 ```
 
-Run the exact same command again after an interruption. The checkpoint is bound to the provider, range, and batch size; changing any of those requires a new checkpoint file. Completed batch reports are retained, and `manifest.json` lists the report files.
+Run the exact same command again after an interruption. The checkpoint is bound to the provider, range, batch size, and output directory; changing any of those requires a new checkpoint file. Legacy schema-1 checkpoints are migrated when their existing batch report files are present in the same output directory. Completed batch reports are retained, and `manifest.json` lists the report files.
 
 Each batch report contains anonymized aggregate statistics. The final manifest also sums transaction and verification counters across completed batches (blocks, transactions, key-path candidates, verified/invalid signatures, skipped witness inputs, and prevout failures). Signer-group and repeated-public-commitment counts remain batch-local; do not add them together and describe the result as globally unique signer groups. A failed batch does not advance the checkpoint. If the process stops after writing a batch report but before updating the checkpoint, that batch may be fetched again safely.
 
