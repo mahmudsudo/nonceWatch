@@ -64,9 +64,9 @@ These are descriptive statistics, not proof of nonce-scalar bias. For BIP340, `r
 
 ## Roadmap
 
-1. **Bitcoin correctness:** tapscript execution for script-path signature verification, full consensus-validation integration, BIP341/BIP342 known-answer fixtures, and cross-checks against Bitcoin Core.
-2. **Scale:** resumable block-range ingestion, checkpoints, bounded concurrency, retry/backoff, provenance, and deterministic deduplication.
-3. **Research:** pre-registered statistical tests, multiple-testing correction, confidence intervals, synthetic controls, and independent replication.
+1. **Bitcoin correctness:** tapscript execution for script-path signature verification, full consensus-validation integration, BIP341/BIP342 known-answer fixtures, and cross-checks against Bitcoin Core. The current implementation verifies key-path signatures only.
+2. **Scale:** resumable batches, checkpoints, retry/backoff, and provider/range provenance are implemented. Remaining work is bounded concurrency, multi-provider resilience, and deterministic cross-batch aggregation without double-counting signer groups.
+3. **Research:** controlled synthetic experiments, pre-registered statistical tests, multiple-testing correction, confidence intervals, and independent replication. Public BIP340 signatures do not expose the secret nonce scalar, so these tests must not pretend that public `r` bits measure the Ledger bias.
 4. **More ecosystems:** adapter interfaces for ECDSA, Ed25519, and other chains after scheme-specific validation is implemented.
 5. **Delivery:** reproducible datasets/manifests, privacy-preserving reports, dashboard, and deployment.
 
