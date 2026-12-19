@@ -159,11 +159,6 @@ fn run_resumable_scan(
         })
     };
 
-    if checkpoint["complete"] == true {
-        println!("scan already complete; checkpoint={}", checkpoint_path.display());
-        return Ok(());
-    }
-
     let mut next = checkpoint["next_height"].as_u64()
         .context("checkpoint is missing a valid next_height")?;
     anyhow::ensure!(next >= u64::from(start_height) && next <= u64::from(end_height) + 1,
