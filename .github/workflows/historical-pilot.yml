@@ -1,10 +1,6 @@
 name: Historical Bitcoin pilot
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - .github/workflows/historical-pilot.yml
   workflow_dispatch:
     inputs:
       start_utc:
@@ -35,6 +31,10 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: noncewatch-historical-pilot
+  cancel-in-progress: false
 
 jobs:
   scan:
