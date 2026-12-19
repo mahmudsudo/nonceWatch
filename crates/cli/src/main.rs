@@ -20,7 +20,7 @@ enum Command {
         #[arg(short,long)] output: PathBuf,
         #[arg(long, default_value="https://blockstream.info/api")] api_base: String,
     },
-    /// Resolve an RFC3339 UTC time window to approximate Bitcoin heights using block MTP.
+    /// Resolve a UTC YYYY-MM-DDTHH:MM:SSZ window to approximate Bitcoin heights using block MTP.
     BitcoinPlanWindow {
         #[arg(long)] start_utc: String,
         #[arg(long)] end_utc: String,
