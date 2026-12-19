@@ -25,7 +25,7 @@ on:
       pilot_blocks:
         description: "Number of blocks to sample at the end of each historical window (1-100)"
         required: true
-        default: "5"
+        default: 5
         type: number
       batch_size:
         description: "Blocks per resumable batch (1-100)"
