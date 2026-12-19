@@ -20,6 +20,14 @@ enum Command {
         #[arg(short,long)] output: PathBuf,
         #[arg(long, default_value="https://blockstream.info/api")] api_base: String,
     },
+    /// Scan a local Bitcoin Core node using RPC and block undo data.
+    BitcoinCoreRange {
+        #[arg(long)] start_height: u32,
+        #[arg(long)] end_height: u32,
+        #[arg(short,long)] output: PathBuf,
+        #[arg(long, default_value="http://127.0.0.1:8332")] rpc_url: String,
+        #[arg(long)] cookie: Option<PathBuf>,
+    },
     /// Validate normalized observations without running detection.
     Validate { #[arg(short,long)] input: PathBuf },
     /// Extract Taproot-sized signature candidates from one raw Bitcoin transaction hex file.
@@ -54,6 +62,16 @@ fn main() -> Result<()> {
                 report.invalid_keypath_signatures, report.multi_element_witness_inputs_skipped,
                 report.prevout_resolution_failures, report.signer_groups_total,
                 report.signer_groups_with_repeated_public_commitments, output.display());
+        }
+        Command::BitcoinCoreRange { start_height, end_height, output, rpc_url, cookie } => {
+            let rpc = noncewatch_core::chain::core_rpc::RpcClient::new(&rpc_url, cookie.as_deref())?;
+            let report = noncewatch_core::chain::core_rpc::scan_core_range(&rpc, start_height, end_height)?;
+            noncewatch_core::report::write_json(&report, &output)
+                .with_context(|| format!("writing {}", output.display()))?;
+            println!("blocks={} transactions={} verified={} invalid={} prevout_failures={} signer_groups={} report={}",
+                report.blocks_scanned, report.transactions_scanned, report.verified_keypath_signatures,
+                report.invalid_keypath_signatures, report.prevout_resolution_failures,
+                report.signer_groups_total, output.display());
         }
         Command::Validate { input } => {
             let items=read_jsonl(&input).with_context(||format!("reading {}",input.display()))?;
