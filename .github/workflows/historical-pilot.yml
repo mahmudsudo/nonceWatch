@@ -1,0 +1,86 @@
+name: Historical Bitcoin pilot
+
+on:
+  workflow_dispatch:
+    inputs:
+      start_utc:
+        description: "Earliest UTC date supported by the affected-app history (YYYY-MM-DDTHH:MM:SSZ)"
+        required: true
+        type: string
+      main_devices_end_utc:
+        description: "Exclusive historical cutoff for most Ledger devices"
+        required: true
+        default: "2026-11-12T00:00:00Z"
+        type: string
+      nano_s_end_utc:
+        description: "Exclusive historical cutoff for Ledger Nano S"
+        required: true
+        default: "2026-12-11T00:00:00Z"
+        type: string
+      batch_size:
+        description: "Blocks per resumable batch (1-100); use 5 for the public API pilot"
+        required: true
+        default: "5"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    name: Scan ${{ matrix.cohort }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - cohort: most-devices
+            end_utc: ${{ inputs.main_devices_end_utc }}
+          - cohort: nano-s
+            end_utc: ${{ inputs.nano_s_end_utc }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Restore previous checkpoint and batch reports
+        uses: actions/cache@v4
+        with:
+          path: |
+            data/checkpoints/
+            data/reports/
+          key: noncewatch-pilot-${{ matrix.cohort }}-${{ inputs.start_utc }}-${{ matrix.end_utc }}-${{ inputs.batch_size }}-${{ github.run_id }}
+          restore-keys: |
+            noncewatch-pilot-${{ matrix.cohort }}-${{ inputs.start_utc }}-${{ matrix.end_utc }}-${{ inputs.batch_size }}-
+
+      - name: Resolve date window and scan
+        shell: bash
+        env:
+          START_UTC: ${{ inputs.start_utc }}
+          END_UTC: ${{ matrix.end_utc }}
+          BATCH_SIZE: ${{ inputs.batch_size }}
+          COHORT: ${{ matrix.cohort }}
+        run: |
+          set -euo pipefail
+          mkdir -p "data/checkpoints" "data/reports/$COHORT"
+          cargo run --release -p noncewatch-cli -- bitcoin-scan-window \
+            --start-utc "$START_UTC" \
+            --end-utc "$END_UTC" \
+            --batch-size "$BATCH_SIZE" \
+            --checkpoint "data/checkpoints/$COHORT.json" \
+            --output-dir "data/reports/$COHORT" \
+            2>&1 | tee "data/reports/$COHORT/scan.log"
+
+      - name: Upload anonymized aggregate reports and checkpoint
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: noncewatch-pilot-${{ matrix.cohort }}-${{ github.run_id }}
+          path: |
+            data/checkpoints/${{ matrix.cohort }}.json
+            data/reports/${{ matrix.cohort }}/
+          if-no-files-found: warn
+          retention-days: 30
