@@ -1,5 +1,6 @@
 use bitcoin::{
     consensus::deserialize,
+    Block as BitcoinBlock,
     hashes::Hash,
     secp256k1::{schnorr::Signature as SchnorrSignature, Message, Secp256k1, XOnlyPublicKey},
     sighash::{Prevouts, SighashCache, TapSighashType},
@@ -36,10 +37,6 @@ pub struct ChainReport {
     pub signer_groups_with_repeated_public_commitments: usize,
     pub caveats: Vec<&'static str>,
 }
-#[derive(serde::Deserialize)]
-struct Block { tx_count: usize }
-#[derive(serde::Deserialize)]
-struct Tx { txid: String }
 
 // Pace every request, including prevout lookups, and retry transient failures.
 const REQUEST_INTERVAL: std::time::Duration = std::time::Duration::from_millis(1000);
@@ -177,19 +174,20 @@ pub fn scan_range(base: &str, start: u32, end: u32) -> Result<ChainReport, Chain
     if end < start || end - start >= 100 { return Err(ChainError::Range); }
     let base = base.trim_end_matches('/');
     let client = reqwest::blocking::Client::builder()
-        .user_agent("NonceWatch/0.2 defensive research")
-        .timeout(std::time::Duration::from_secs(30))
+        .user_agent("NonceWatch/0.3 defensive research")
+        .timeout(std::time::Duration::from_secs(120))
         .build()?;
     let mut prevout_cache: HashMap<Txid, Transaction> = HashMap::new();
     let mut signers: HashMap<String, SignerStats> = HashMap::new();
     let mut out = ChainReport {
-        schema_version: 2, provider: base.into(), start_height: start, end_height: end,
+        schema_version: 3, provider: base.into(), start_height: start, end_height: end,
         blocks_scanned: 0, transactions_scanned: 0, transactions_with_keypath_candidates: 0,
         keypath_candidates_total: 0, verified_keypath_signatures: 0,
         invalid_keypath_signatures: 0, multi_element_witness_inputs_skipped: 0,
         non_taproot_or_unclassified_inputs: 0, prevout_resolution_failures: 0,
         signer_groups_total: 0, signer_groups_with_repeated_public_commitments: 0,
         caveats: vec![
+            "Blocks are retrieved as raw binary from Esplora; transactions are decoded and filtered locally before prevout requests.",
             "Only Taproot key-path signatures are verified; script-path signatures are explicitly skipped.",
             "Key-path verification uses all resolved prevouts and rust-bitcoin BIP341 sighash construction, including annex handling.",
             "This verifies signature validity, not nonce-scalar bias, device identity, wallet software, or vendor attribution.",
@@ -202,65 +200,58 @@ pub fn scan_range(base: &str, start: u32, end: u32) -> Result<ChainReport, Chain
         let hash_url = format!("{base}/block-height/{height}");
         let hash = String::from_utf8(get_bytes(&client, &hash_url)?)
             .map_err(|e| ChainError::Parse(e.to_string()))?.trim().to_owned();
-        let block: Block = get_json(&client, &format!("{base}/block/{hash}"))?;
+        let raw_block = get_bytes(&client, &format!("{base}/block/{hash}/raw"))?;
+        let block: BitcoinBlock = deserialize(&raw_block)
+            .map_err(|e| ChainError::Parse(format!("block {height} decode failed: {e}")))?;
+        if block.block_hash().to_string() != hash {
+            return Err(ChainError::Parse(format!("block hash mismatch at height {height}")));
+        }
         out.blocks_scanned += 1;
-        let mut offset = 0usize;
-        while offset < block.tx_count {
-            let page: Vec<Tx> = get_json(&client, &format!("{base}/block/{hash}/txs/{offset}"))?;
-            if page.is_empty() { return Err(ChainError::Parse(format!("unexpected empty transaction page at height {height}, offset {offset}"))); }
-            for item in &page {
-                out.transactions_scanned += 1;
-                let raw = get_bytes(&client, &format!("{base}/tx/{}/raw", item.txid))?;
-                let tx = decode_tx(&raw)?;
-                if tx.compute_txid().to_string() != item.txid {
-                    return Err(ChainError::Parse(format!("transaction txid mismatch: {}", item.txid)));
-                }
 
-                // Classify witness shape first; no per-signer records are emitted.
-                let mut keypath_inputs = Vec::new();
-                for (index, input) in tx.input.iter().enumerate() {
-                    let mut stack: Vec<&[u8]> = input.witness.iter().collect();
-                    let annex = take_annex(&mut stack);
-                    if stack.len() == 1 && (stack[0].len() == 64 || stack[0].len() == 65) {
-                        keypath_inputs.push((index, stack[0].to_vec(), annex));
-                    } else if stack.len() >= 2 {
-                        out.multi_element_witness_inputs_skipped += 1;
-                    } else {
-                        out.non_taproot_or_unclassified_inputs += 1;
-                    }
-                }
-                if !keypath_inputs.is_empty() {
-                    out.transactions_with_keypath_candidates += 1;
-                    let prevouts = match resolve_prevouts(&client, base, &tx, &mut prevout_cache) {
-                        Ok(prevouts) => prevouts,
-                        Err(error) => {
-                            eprintln!("Prevout resolution failed: {error}");
-                            out.prevout_resolution_failures += keypath_inputs.len();
-                            continue;
-                        }
-                    };
-                    for (input_index, bytes, annex) in keypath_inputs {
-                        out.keypath_candidates_total += 1;
-                        let Some((key, digest)) = verify_keypath_signature(
-                            &tx, input_index, &prevouts, &bytes, annex.as_deref(),
-                        ) else {
-                            if !prevouts[input_index].script_pubkey.is_p2tr() {
-                                out.non_taproot_or_unclassified_inputs += 1;
-                            } else {
-                                out.invalid_keypath_signatures += 1;
-                            }
-                            continue;
-                        };
-                        out.verified_keypath_signatures += 1;
-                        let signer = hex::encode(key.serialize());
-                        let r = hex::encode(&bytes[..32]);
-                        signers.entry(signer).or_default().commitments
-                            .entry(r).or_default().insert(hex::encode(digest));
-                    }
+        for tx in &block.txdata {
+            out.transactions_scanned += 1;
+            let mut keypath_inputs = Vec::new();
+            for (index, input) in tx.input.iter().enumerate() {
+                let mut stack: Vec<&[u8]> = input.witness.iter().collect();
+                let annex = take_annex(&mut stack);
+                if stack.len() == 1 && (stack[0].len() == 64 || stack[0].len() == 65) {
+                    keypath_inputs.push((index, stack[0].to_vec(), annex));
+                } else if stack.len() >= 2 {
+                    out.multi_element_witness_inputs_skipped += 1;
+                } else if !input.witness.is_empty() {
+                    out.non_taproot_or_unclassified_inputs += 1;
                 }
             }
-            offset += page.len();
+            if keypath_inputs.is_empty() { continue; }
+            out.transactions_with_keypath_candidates += 1;
 
+            // Resolve prevouts only after a transaction contains a key-path-shaped witness.
+            let prevouts = match resolve_prevouts(&client, base, tx, &mut prevout_cache) {
+                Ok(prevouts) => prevouts,
+                Err(error) => {
+                    eprintln!("Prevout resolution failed at block {height}: {error}");
+                    out.prevout_resolution_failures += keypath_inputs.len();
+                    continue;
+                }
+            };
+            for (input_index, bytes, annex) in keypath_inputs {
+                out.keypath_candidates_total += 1;
+                let Some((key, digest)) = verify_keypath_signature(
+                    tx, input_index, &prevouts, &bytes, annex.as_deref(),
+                ) else {
+                    if !prevouts[input_index].script_pubkey.is_p2tr() {
+                        out.non_taproot_or_unclassified_inputs += 1;
+                    } else {
+                        out.invalid_keypath_signatures += 1;
+                    }
+                    continue;
+                };
+                out.verified_keypath_signatures += 1;
+                let signer = hex::encode(key.serialize());
+                let r = hex::encode(&bytes[..32]);
+                signers.entry(signer).or_default().commitments
+                    .entry(r).or_default().insert(hex::encode(digest));
+            }
         }
     }
     out.signer_groups_total = signers.len();
