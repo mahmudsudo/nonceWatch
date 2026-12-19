@@ -54,6 +54,19 @@ The planner uses binary search over median-time-past (MTP), which is the monoton
 
 This is a reproducible approximate calendar-time boundary, not an exact mapping from wall-clock time to transaction inclusion time. MTP is a consensus rule derived from recent block timestamps; it can lag actual block timestamps. Preserve the plan JSON and use its exact heights for the subsequent checkpointed scan. The planner rejects providers that omit `mediantime` rather than silently falling back to a non-monotonic field. The UTC input format is exactly `YYYY-MM-DDTHH:MM:SSZ`.
 
+For a single-command workflow, `bitcoin-scan-window` resolves the dates, saves `window-plan.json` in the output directory, and begins the checkpointed scan:
+
+```bash
+cargo run -p noncewatch-cli -- bitcoin-scan-window \
+  --start-utc 2026-10-01T00:00:00Z \
+  --end-utc 2026-11-11T23:59:59Z \
+  --batch-size 25 \
+  --checkpoint data/checkpoints/ledger-window.json \
+  --output-dir data/reports/ledger-window
+```
+
+Repeat the same command after interruption. The saved plan makes the resolved time boundary auditable; the checkpoint resumes the scan. If the requested end is later than the current tip, the plan explicitly marks `end_clamped_to_tip`.
+
 ## Long historical scans with checkpoints
 
 A public-provider scan can be interrupted by rate limits, network loss, or a terminal closing. Use the resumable command to split a large height range into batches of at most 100 blocks. Each completed batch report is written before the checkpoint is advanced, so restarting with the same arguments resumes from the next uncompleted height.
