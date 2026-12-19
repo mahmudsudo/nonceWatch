@@ -354,7 +354,7 @@ pub fn resolve_date_window(
         ));
     }
     let start = lower_bound_mtp(&client, base, start_unix, tip, &mut cache)?;
-    let end_target = end_unix.checked_add(1).unwrap_or(u64::MAX);
+    let end_target = end_unix.saturating_add(1);
     let end_exclusive = if end_unix == u64::MAX {
         u64::from(tip) + 1
     } else {
