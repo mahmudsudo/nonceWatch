@@ -22,12 +22,30 @@
         "most_devices": "2.5.1 and earlier",
         "ledger_nano_s": "2.2.9"
       },
-      "mitigation_version": "2.6.0",
-      "mitigation_release_date": "2026-11-12",
+      "mitigation_versions": {
+        "most_devices": "2.6.0",
+        "ledger_nano_s": "2.2.10"
+      },
+      "mitigation_release_dates": {
+        "most_devices": "2026-11-12",
+        "ledger_nano_s": "2026-12-11"
+      },
       "on_chain_prefilter": {
         "script_family": "P2TR",
-        "earliest_time": null,
-        "latest_time_exclusive": "2026-11-12T00:00:00Z",
+        "time_windows": [
+          {
+            "device_cohort": "most_devices",
+            "earliest_time": null,
+            "latest_time_exclusive": "2026-11-12T00:00:00Z",
+            "time_is_proxy_only": true
+          },
+          {
+            "device_cohort": "ledger_nano_s",
+            "earliest_time": null,
+            "latest_time_exclusive": "2026-12-11T00:00:00Z",
+            "time_is_proxy_only": true
+          }
+        ],
         "time_is_proxy_only": true
       },
       "attribution": "not_observable_from_transaction_alone"
