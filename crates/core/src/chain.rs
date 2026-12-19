@@ -296,6 +296,9 @@ fn block_mediantime(
     if reported_height != u64::from(height) {
         return Err(ChainError::Parse(format!("block metadata height mismatch at {height}")));
     }
+    if metadata["id"].as_str() != Some(hash.as_str()) {
+        return Err(ChainError::Parse(format!("block metadata hash mismatch at height {height}")));
+    }
     let mtp = metadata["mediantime"].as_u64().ok_or_else(|| {
         ChainError::Parse(format!(
             "provider does not expose block mediantime at height {height}; date planning requires Esplora mediantime support"
