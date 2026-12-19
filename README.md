@@ -54,7 +54,7 @@ NonceWatch includes a machine-readable scope registry at [`data/affected-ledger-
 
 ## Date-window planning
 
-Use `bitcoin-plan-window` to convert an explicit UTC interval into approximate block heights using Esplora's monotonic `mediantime` field. It avoids binary-searching non-monotonic individual block timestamps. The plan JSON records the requested time bounds, resolved heights, MTP values, provider, and tip height. This is a reproducible consensus-time proxy, not proof of the exact wall-clock inclusion time or Ledger app version. See [date-window planning](docs/BITCOIN_CHAIN_INGESTION.md#resolve-calendar-dates-to-block-heights).
+Use `bitcoin-plan-window` to convert an explicit UTC interval into approximate block heights using Esplora's monotonic `mediantime` field. It avoids binary-searching non-monotonic individual block timestamps. The plan JSON records the requested time bounds, resolved heights, MTP values, provider, and tip height. This is a reproducible consensus-time proxy, not proof of the exact wall-clock inclusion time or Ledger app version. The example cutoff on 11 November 2026 is for most devices; Nano S had a separate app mitigation on 11 December 2026, so its broader pre-mitigation window should be scanned separately through 10 December. See [date-window planning](docs/BITCOIN_CHAIN_INGESTION.md#resolve-calendar-dates-to-block-heights).
 
 ## Cohort analysis and scientific interpretation
 
