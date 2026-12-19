@@ -258,6 +258,140 @@ pub fn scan_range(base: &str, start: u32, end: u32) -> Result<ChainReport, Chain
 }
 
 
+/// A UTC window resolved against Esplora's block median-time-past metadata.
+#[derive(Debug, Serialize)]
+pub struct DateWindowPlan {
+    pub schema_version: u32,
+    pub provider: String,
+    pub requested_start_unix: u64,
+    pub requested_end_unix: u64,
+    pub time_basis: &'static str,
+    pub start_height: u32,
+    pub end_height: u32,
+    pub start_block_mediantime: u64,
+    pub end_block_mediantime: u64,
+    pub tip_height_at_resolution: u32,
+    pub caveats: Vec<&'static str>,
+}
+
+fn block_mediantime(
+    client: &reqwest::blocking::Client,
+    base: &str,
+    height: u32,
+    cache: &mut HashMap<u32, u64>,
+) -> Result<u64, ChainError> {
+    if let Some(value) = cache.get(&height) {
+        return Ok(*value);
+    }
+    let hash = String::from_utf8(get_bytes(client, &format!("{base}/block-height/{height}"))?)
+        .map_err(|e| ChainError::Parse(e.to_string()))?
+        .trim()
+        .to_owned();
+    let metadata: serde_json::Value = serde_json::from_slice(
+        &get_bytes(client, &format!("{base}/block/{hash}"))?
+    ).map_err(|e| ChainError::Parse(format!("invalid block metadata at height {height}: {e}")))?;
+    let reported_height = metadata["height"].as_u64()
+        .ok_or_else(|| ChainError::Parse(format!("missing block height metadata at {height}")))?;
+    if reported_height != u64::from(height) {
+        return Err(ChainError::Parse(format!("block metadata height mismatch at {height}")));
+    }
+    let mtp = metadata["mediantime"].as_u64().ok_or_else(|| {
+        ChainError::Parse(format!(
+            "provider does not expose block mediantime at height {height}; date planning requires Esplora mediantime support"
+        ))
+    })?;
+    cache.insert(height, mtp);
+    Ok(mtp)
+}
+
+/// Find the first height whose median-time-past is >= target. MTP is the
+/// monotonic consensus-time field; individual block timestamps are not monotonic.
+fn lower_bound_mtp(
+    client: &reqwest::blocking::Client,
+    base: &str,
+    target: u64,
+    tip: u32,
+    cache: &mut HashMap<u32, u64>,
+) -> Result<u64, ChainError> {
+    let mut low = 0u64;
+    let mut high = u64::from(tip) + 1;
+    while low < high {
+        let mid = low + (high - low) / 2;
+        let mtp = block_mediantime(client, base, mid as u32, cache)?;
+        if mtp < target {
+            low = mid + 1;
+        } else {
+            high = mid;
+        }
+    }
+    Ok(low)
+}
+
+/// Resolve an inclusive UTC Unix-time window to approximate block-height bounds.
+/// Boundaries use block MTP, not each block's header timestamp.
+pub fn resolve_date_window(
+    base: &str,
+    start_unix: u64,
+    end_unix: u64,
+) -> Result<DateWindowPlan, ChainError> {
+    if end_unix < start_unix {
+        return Err(ChainError::Range);
+    }
+    let base = base.trim_end_matches('/');
+    let client = reqwest::blocking::Client::builder()
+        .user_agent("NonceWatch/0.3 defensive research")
+        .timeout(std::time::Duration::from_secs(120))
+        .build()?;
+    let tip_bytes = get_bytes(&client, &format!("{base}/blocks/tip/height"))?;
+    let tip_text = String::from_utf8(tip_bytes).map_err(|e| ChainError::Parse(e.to_string()))?;
+    let tip: u32 = tip_text.trim().parse()
+        .map_err(|e| ChainError::Parse(format!("invalid tip height: {e}")))?;
+    let mut cache = HashMap::new();
+    let tip_mtp = block_mediantime(&client, base, tip, &mut cache)?;
+    if start_unix > tip_mtp {
+        return Err(ChainError::Parse(
+            "requested start is later than the chain tip's median-time-past".into()
+        ));
+    }
+    let start = lower_bound_mtp(&client, base, start_unix, tip, &mut cache)?;
+    let end_target = end_unix.checked_add(1).unwrap_or(u64::MAX);
+    let end_exclusive = if end_unix == u64::MAX {
+        u64::from(tip) + 1
+    } else {
+        lower_bound_mtp(&client, base, end_target, tip, &mut cache)?
+    };
+    if end_exclusive == 0 || start >= end_exclusive {
+        return Err(ChainError::Parse(
+            "the requested UTC window contains no blocks by median-time-past".into()
+        ));
+    }
+    let start_height = u32::try_from(start)
+        .map_err(|e| ChainError::Parse(format!("start height overflow: {e}")))?;
+    let end_height = u32::try_from((end_exclusive - 1).min(u64::from(tip)))
+        .map_err(|e| ChainError::Parse(format!("end height overflow: {e}")))?;
+    let start_mtp = block_mediantime(&client, base, start_height, &mut cache)?;
+    let end_mtp = block_mediantime(&client, base, end_height, &mut cache)?;
+    Ok(DateWindowPlan {
+        schema_version: 1,
+        provider: base.into(),
+        requested_start_unix: start_unix,
+        requested_end_unix: end_unix,
+        time_basis: "median-time-past (MTP), inclusive",
+        start_height,
+        end_height,
+        start_block_mediantime: start_mtp,
+        end_block_mediantime: end_mtp,
+        tip_height_at_resolution: tip,
+        caveats: vec![
+            "MTP is a consensus-time boundary proxy, not the individual block header timestamp.",
+            "The resolved height range is approximate for calendar-time research; preserve the returned heights and MTP values.",
+            "A time-window match cannot establish a wallet vendor, hardware device, firmware, or app version.",
+            "The public Esplora provider must expose the mediantime field; providers that omit it are rejected.",
+        ],
+    })
+}
+
+
 #[cfg(test)]
 mod verification_tests {
     use super::*;
