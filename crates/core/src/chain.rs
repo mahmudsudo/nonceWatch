@@ -197,6 +197,9 @@ pub fn scan_range(base: &str, start: u32, end: u32) -> Result<ChainReport, Chain
         ],
     };
     for height in start..=end {
+        // Prevout transactions are likely to be reused only within a block; bounding
+        // this cache avoids retaining the entire historical scan in memory.
+        prevout_cache.clear();
         let hash_url = format!("{base}/block-height/{height}");
         let hash = String::from_utf8(get_bytes(&client, &hash_url)?)
             .map_err(|e| ChainError::Parse(e.to_string()))?.trim().to_owned();
