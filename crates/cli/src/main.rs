@@ -213,6 +213,9 @@ fn run_resumable_scan(
                 "transactions_scanned": report.transactions_scanned,
                 "keypath_candidates": report.keypath_candidates_total,
                 "verified_signatures": report.verified_keypath_signatures,
+                "invalid_signatures": report.invalid_keypath_signatures,
+                "multi_element_witness_inputs_skipped": report.multi_element_witness_inputs_skipped,
+                "non_taproot_or_unclassified_inputs": report.non_taproot_or_unclassified_inputs,
                 "prevout_failures": report.prevout_resolution_failures
             }));
         next = u64::from(batch_end) + 1;
@@ -224,15 +227,32 @@ fn run_resumable_scan(
         fs::rename(&temp_checkpoint, checkpoint_path)?;
     }
 
+    let batches = checkpoint["batches"].as_array()
+        .context("checkpoint batches must be an array")?;
+    let sum = |field: &str| -> u64 {
+        batches.iter().filter_map(|batch| batch[field].as_u64())
+            .fold(0u64, u64::saturating_add)
+    };
+    let totals = serde_json::json!({
+        "blocks_scanned": sum("blocks_scanned"),
+        "transactions_scanned": sum("transactions_scanned"),
+        "keypath_candidates": sum("keypath_candidates"),
+        "verified_signatures": sum("verified_signatures"),
+        "invalid_signatures": sum("invalid_signatures"),
+        "multi_element_witness_inputs_skipped": sum("multi_element_witness_inputs_skipped"),
+        "non_taproot_or_unclassified_inputs": sum("non_taproot_or_unclassified_inputs"),
+        "prevout_failures": sum("prevout_failures")
+    });
     let manifest = serde_json::json!({
-        "schema_version": 1,
+        "schema_version": 2,
         "provider": api_base,
         "start_height": start_height,
         "end_height": end_height,
         "batch_size": batch_size,
         "complete": true,
+        "totals": totals,
         "batches": checkpoint["batches"],
-        "interpretation": "Batch reports contain aggregate statistics. Signer-group counts are batch-local and must not be summed as globally unique signers."
+        "interpretation": "Totals sum transaction and verification counters across completed batches. Signer-group and repeated-commitment counts remain batch-local and are not summed as globally unique signers."
     });
     fs::write(output_dir.join("manifest.json"), serde_json::to_vec_pretty(&manifest)?)?;
     println!("scan complete; batches={} manifest={}",
