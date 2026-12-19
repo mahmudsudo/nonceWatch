@@ -80,12 +80,6 @@ fn get_bytes(c: &reqwest::blocking::Client, url: &str) -> Result<Vec<u8>, ChainE
     }
     unreachable!("retry loop returns on final attempt")
 }
-fn get_json<T: for<'a> serde::Deserialize<'a>>(
-    c: &reqwest::blocking::Client, url: &str,
-) -> Result<T, ChainError> {
-    let bytes = get_bytes(c, url)?;
-    serde_json::from_slice(&bytes).map_err(|e| ChainError::Parse(format!("{url}: {e}")))
-}
 fn decode_tx(raw: &[u8]) -> Result<Transaction, ChainError> {
     deserialize(raw).map_err(|e| ChainError::Parse(e.to_string()))
 }
