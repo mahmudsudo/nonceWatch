@@ -8,14 +8,14 @@ on:
         required: true
         type: string
       main_devices_end_utc:
-        description: "Exclusive historical cutoff for most Ledger devices"
+        description: "Inclusive UTC endpoint before the most-device mitigation boundary"
         required: true
-        default: "2026-11-12T00:00:00Z"
+        default: "2026-11-11T23:59:59Z"
         type: string
       nano_s_end_utc:
-        description: "Exclusive historical cutoff for Ledger Nano S"
+        description: "Inclusive UTC endpoint before the Nano S mitigation boundary"
         required: true
-        default: "2026-12-11T00:00:00Z"
+        default: "2026-12-10T23:59:59Z"
         type: string
       batch_size:
         description: "Blocks per resumable batch (1-100); use 5 for the public API pilot"
