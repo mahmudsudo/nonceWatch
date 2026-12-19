@@ -228,7 +228,7 @@ fn parse_utc_timestamp(value: &str) -> Result<u64> {
         && bytes[13] == b':' && bytes[16] == b':' && bytes[19] == b'Z',
         "timestamp must use YYYY-MM-DDTHH:MM:SSZ");
     let number = |range: std::ops::Range<usize>| -> Result<i64> {
-        let part = &value[range];
+        let part = std::str::from_utf8(&bytes[range])?;
         anyhow::ensure!(part.bytes().all(|b| b.is_ascii_digit()), "timestamp contains a non-numeric field");
         Ok(part.parse()?)
     };
