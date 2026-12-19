@@ -50,7 +50,7 @@ Input schema: [docs/INPUT_FORMAT.md](docs/INPUT_FORMAT.md).
 
 ## Targeted Ledger investigation
 
-NonceWatch includes a machine-readable scope registry at [`data/affected-ledger-scope.json`](data/affected-ledger-scope.json). It records the Ledger-disclosed affected Schnorr applications, known Bitcoin Taproot version boundary, mitigation dates, and attribution limitations. For Bitcoin, Taproot transactions before the Bitcoin app 2.6.0 release are a **historical scope prefilter only**; transaction timestamps do not identify the signing device or app version. The reported `000001` suffix belongs to the secret nonce scalar and is not a filter on the public BIP340 `r` field. The chain scanner does not claim to test that secret-scalar property.
+NonceWatch includes a machine-readable scope registry at [`data/affected-ledger-scope.json`](data/affected-ledger-scope.json). It records the Ledger-disclosed affected Schnorr applications, known Bitcoin Taproot version boundary, mitigation dates, and attribution limitations. For Bitcoin, Taproot transactions before app 2.6.0 (released 12 November 2026) are a **historical scope prefilter only** for most devices. Ledger Nano S had a separate mitigation version, 2.2.10, released 11 December 2026; its possible pre-mitigation window is longer. Chain data cannot distinguish device cohorts or identify app versions, so these windows are not vendor attribution. The reported `000001` suffix belongs to the secret nonce scalar and is not a filter on the public BIP340 `r` field. The chain scanner does not claim to test that secret-scalar property.
 
 ## Date-window planning
 
