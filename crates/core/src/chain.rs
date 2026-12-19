@@ -344,3 +344,6 @@ mod retry_tests {
         assert_eq!(retry_delay(20, None).as_secs(), MAX_BACKOFF_SECS);
     }
 }
+
+#[path = "core_rpc.rs"]
+pub mod core_rpc;
