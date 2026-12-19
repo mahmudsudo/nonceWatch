@@ -271,6 +271,7 @@ pub struct DateWindowPlan {
     pub start_block_mediantime: u64,
     pub end_block_mediantime: u64,
     pub tip_height_at_resolution: u32,
+    pub end_clamped_to_tip: bool,
     pub caveats: Vec<&'static str>,
 }
 
@@ -382,11 +383,13 @@ pub fn resolve_date_window(
         start_block_mediantime: start_mtp,
         end_block_mediantime: end_mtp,
         tip_height_at_resolution: tip,
+        end_clamped_to_tip: end_unix > tip_mtp,
         caveats: vec![
             "MTP is a consensus-time boundary proxy, not the individual block header timestamp.",
             "The resolved height range is approximate for calendar-time research; preserve the returned heights and MTP values.",
             "A time-window match cannot establish a wallet vendor, hardware device, firmware, or app version.",
             "The public Esplora provider must expose the mediantime field; providers that omit it are rejected.",
+            "If end_clamped_to_tip is true, the requested end is later than the observed chain tip and the returned range stops at that tip.",
         ],
     })
 }
