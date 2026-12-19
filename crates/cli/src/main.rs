@@ -20,6 +20,13 @@ enum Command {
         #[arg(short,long)] output: PathBuf,
         #[arg(long, default_value="https://blockstream.info/api")] api_base: String,
     },
+    /// Resolve an RFC3339 UTC time window to approximate Bitcoin heights using block MTP.
+    BitcoinPlanWindow {
+        #[arg(long)] start_utc: String,
+        #[arg(long)] end_utc: String,
+        #[arg(short, long)] output: Option<PathBuf>,
+        #[arg(long, default_value="https://blockstream.info/api")] api_base: String,
+    },
     /// Resume a public Esplora historical scan in checkpointed batches (max 100 blocks each).
     BitcoinResume {
         #[arg(long)] start_height: u32,
@@ -71,6 +78,20 @@ fn main() -> Result<()> {
                 report.invalid_keypath_signatures, report.multi_element_witness_inputs_skipped,
                 report.prevout_resolution_failures, report.signer_groups_total,
                 report.signer_groups_with_repeated_public_commitments, output.display());
+        }
+        Command::BitcoinPlanWindow { start_utc, end_utc, output, api_base } => {
+            let start = parse_utc_timestamp(&start_utc)?;
+            let end = parse_utc_timestamp(&end_utc)?;
+            let plan = noncewatch_core::chain::resolve_date_window(&api_base, start, end)?;
+            let bytes = serde_json::to_vec_pretty(&plan)?;
+            if let Some(path) = output {
+                fs::write(&path, &bytes).with_context(|| format!("writing {}", path.display()))?;
+                println!("heights={}..={} MTP={}..={} plan={}",
+                    plan.start_height, plan.end_height, plan.start_block_mediantime,
+                    plan.end_block_mediantime, path.display());
+            } else {
+                println!("{}", String::from_utf8(bytes)?);
+            }
         }
         Command::BitcoinResume { start_height, end_height, batch_size, checkpoint, output_dir, api_base } => {
             run_resumable_scan(start_height, end_height, batch_size, &checkpoint, &output_dir, &api_base)?;
@@ -195,4 +216,57 @@ fn run_resumable_scan(
         checkpoint["batches"].as_array().map_or(0, Vec::len),
         output_dir.join("manifest.json").display());
     Ok(())
+}
+
+
+/// Parse an explicit UTC timestamp in YYYY-MM-DDTHH:MM:SSZ form.
+fn parse_utc_timestamp(value: &str) -> Result<u64> {
+    anyhow::ensure!(value.len() == 20, "timestamp must use YYYY-MM-DDTHH:MM:SSZ");
+    let bytes = value.as_bytes();
+    anyhow::ensure!(bytes[4] == b'-' && bytes[7] == b'-' && bytes[10] == b'T'
+        && bytes[13] == b':' && bytes[16] == b':' && bytes[19] == b'Z',
+        "timestamp must use YYYY-MM-DDTHH:MM:SSZ");
+    let number = |range: std::ops::Range<usize>| -> Result<i64> {
+        let part = &value[range];
+        anyhow::ensure!(part.bytes().all(|b| b.is_ascii_digit()), "timestamp contains a non-numeric field");
+        Ok(part.parse()?)
+    };
+    let year = number(0..4)?;
+    let month = number(5..7)?;
+    let day = number(8..10)?;
+    let hour = number(11..13)?;
+    let minute = number(14..16)?;
+    let second = number(17..19)?;
+    anyhow::ensure!((1..=12).contains(&month), "month must be 01..12");
+    anyhow::ensure!((0..=23).contains(&hour), "hour must be 00..23");
+    anyhow::ensure!((0..=59).contains(&minute), "minute must be 00..59");
+    anyhow::ensure!((0..=59).contains(&second), "second must be 00..59");
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let month_days = [31, if leap { 29 } else { 28 }, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    anyhow::ensure!((1..=month_days[(month - 1) as usize]).contains(&day), "day is invalid for the selected month");
+    let adjusted_year = year - i64::from(month <= 2);
+    let era = if adjusted_year >= 0 { adjusted_year } else { adjusted_year - 399 } / 400;
+    let year_of_era = adjusted_year - era * 400;
+    let adjusted_month = month + if month > 2 { -3 } else { 9 };
+    let day_of_year = (153 * adjusted_month + 2) / 5 + day - 1;
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    let days_since_epoch = era * 146_097 + day_of_era - 719_468;
+    let unix = days_since_epoch * 86_400 + hour * 3_600 + minute * 60 + second;
+    anyhow::ensure!(unix >= 0, "timestamp must be on or after the Unix epoch");
+    Ok(unix as u64)
+}
+
+#[cfg(test)]
+mod utc_timestamp_tests {
+    use super::parse_utc_timestamp;
+    #[test]
+    fn parses_utc_timestamp() {
+        assert_eq!(parse_utc_timestamp("1970-01-01T00:00:00Z").unwrap(), 0);
+        assert_eq!(parse_utc_timestamp("2026-11-12T00:00:00Z").unwrap(), 1_794_441_600);
+    }
+    #[test]
+    fn rejects_invalid_utc_dates_and_offsets() {
+        assert!(parse_utc_timestamp("2026-02-30T00:00:00Z").is_err());
+        assert!(parse_utc_timestamp("2026-11-12T00:00:00+01:00").is_err());
+    }
 }
