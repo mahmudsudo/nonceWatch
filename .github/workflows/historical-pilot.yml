@@ -18,11 +18,16 @@ on:
         required: true
         default: "2026-12-10T23:59:59Z"
         type: string
-      batch_size:
-        description: "Blocks per resumable batch (1-100); use 5 for the public API pilot"
+      pilot_blocks:
+        description: "Number of blocks to sample at the end of each historical window (1-100)"
         required: true
         default: "5"
-        type: string
+        type: number
+      batch_size:
+        description: "Blocks per resumable batch (1-100)"
+        required: true
+        default: "5"
+        type: number
 
 permissions:
   contents: read
@@ -53,9 +58,9 @@ jobs:
           path: |
             data/checkpoints/
             data/reports/
-          key: noncewatch-pilot-${{ matrix.cohort }}-${{ inputs.start_utc }}-${{ matrix.end_utc }}-${{ inputs.batch_size }}-${{ github.run_id }}
+          key: noncewatch-pilot-${{ matrix.cohort }}-${{ inputs.start_utc }}-${{ matrix.end_utc }}-${{ inputs.pilot_blocks }}-${{ inputs.batch_size }}-${{ github.run_id }}
           restore-keys: |
-            noncewatch-pilot-${{ matrix.cohort }}-${{ inputs.start_utc }}-${{ matrix.end_utc }}-${{ inputs.batch_size }}-
+            noncewatch-pilot-${{ matrix.cohort }}-${{ inputs.start_utc }}-${{ matrix.end_utc }}-${{ inputs.pilot_blocks }}-${{ inputs.batch_size }}-
 
       - name: Resolve date window and scan
         shell: bash
@@ -63,13 +68,40 @@ jobs:
           START_UTC: ${{ inputs.start_utc }}
           END_UTC: ${{ matrix.end_utc }}
           BATCH_SIZE: ${{ inputs.batch_size }}
+          PILOT_BLOCKS: ${{ inputs.pilot_blocks }}
           COHORT: ${{ matrix.cohort }}
         run: |
           set -euo pipefail
+          [[ "$PILOT_BLOCKS" =~ ^[0-9]+$ ]] && (( PILOT_BLOCKS >= 1 && PILOT_BLOCKS <= 100 ))
+          [[ "$BATCH_SIZE" =~ ^[0-9]+$ ]] && (( BATCH_SIZE >= 1 && BATCH_SIZE <= 100 ))
           mkdir -p "data/checkpoints" "data/reports/$COHORT"
-          cargo run --release -p noncewatch-cli -- bitcoin-scan-window \
+          PLAN="data/reports/$COHORT/window-plan.json"
+          cargo run --release -p noncewatch-cli -- bitcoin-plan-window \
             --start-utc "$START_UTC" \
             --end-utc "$END_UTC" \
+            --output "$PLAN"
+          WINDOW_START=$(jq -r '.start_height' "$PLAN")
+          WINDOW_END=$(jq -r '.end_height' "$PLAN")
+          SAMPLE_START=$(( WINDOW_END - PILOT_BLOCKS + 1 ))
+          (( SAMPLE_START < WINDOW_START )) && SAMPLE_START=$WINDOW_START
+          SAMPLE_END=$WINDOW_END
+          SAMPLE_COUNT=$(( SAMPLE_END - SAMPLE_START + 1 ))
+          jq -n \
+            --arg cohort "$COHORT" \
+            --arg start_utc "$START_UTC" \
+            --arg end_utc "$END_UTC" \
+            --argjson window_start "$WINDOW_START" \
+            --argjson window_end "$WINDOW_END" \
+            --argjson sample_start "$SAMPLE_START" \
+            --argjson sample_end "$SAMPLE_END" \
+            --argjson sample_blocks "$SAMPLE_COUNT" \
+            '{schema_version:1,cohort:$cohort,requested_start_utc:$start_utc,requested_end_utc:$end_utc,full_window_start_height:$window_start,full_window_end_height:$window_end,pilot_start_height:$sample_start,pilot_end_height:$sample_end,pilot_blocks:$sample_blocks,full_window_scanned:false,selection:"last blocks in the requested historical window; this is a bounded pipeline pilot, not a complete historical census"}' \
+            > "data/reports/$COHORT/pilot-scope.json"
+          printf 'Pilot sample %s: heights %s..=%s (%s blocks) of full window %s..=%s\n' \
+            "$COHORT" "$SAMPLE_START" "$SAMPLE_END" "$SAMPLE_COUNT" "$WINDOW_START" "$WINDOW_END"
+          cargo run --release -p noncewatch-cli -- bitcoin-resume \
+            --start-height "$SAMPLE_START" \
+            --end-height "$SAMPLE_END" \
             --batch-size "$BATCH_SIZE" \
             --checkpoint "data/checkpoints/$COHORT.json" \
             --output-dir "data/reports/$COHORT" \
