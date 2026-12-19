@@ -20,6 +20,15 @@ enum Command {
         #[arg(short,long)] output: PathBuf,
         #[arg(long, default_value="https://blockstream.info/api")] api_base: String,
     },
+    /// Resume a public Esplora historical scan in checkpointed batches (max 100 blocks each).
+    BitcoinResume {
+        #[arg(long)] start_height: u32,
+        #[arg(long)] end_height: u32,
+        #[arg(long, default_value_t=100)] batch_size: u32,
+        #[arg(long)] checkpoint: PathBuf,
+        #[arg(long)] output_dir: PathBuf,
+        #[arg(long, default_value="https://blockstream.info/api")] api_base: String,
+    },
     /// Scan a local Bitcoin Core node using RPC and block undo data.
     BitcoinCoreRange {
         #[arg(long)] start_height: u32,
@@ -63,6 +72,9 @@ fn main() -> Result<()> {
                 report.prevout_resolution_failures, report.signer_groups_total,
                 report.signer_groups_with_repeated_public_commitments, output.display());
         }
+        Command::BitcoinResume { start_height, end_height, batch_size, checkpoint, output_dir, api_base } => {
+            run_resumable_scan(start_height, end_height, batch_size, &checkpoint, &output_dir, &api_base)?;
+        }
         Command::BitcoinCoreRange { start_height, end_height, output, rpc_url, cookie } => {
             let rpc = noncewatch_core::chain::core_rpc::RpcClient::new(&rpc_url, cookie.as_deref())?;
             let report = noncewatch_core::chain::core_rpc::scan_core_range(&rpc, start_height, end_height)?;
@@ -87,5 +99,100 @@ fn main() -> Result<()> {
                 result.taproot_signature_candidates.len(),output.display());
         }
     }
+    Ok(())
+}
+
+fn run_resumable_scan(
+    start_height: u32,
+    end_height: u32,
+    batch_size: u32,
+    checkpoint_path: &std::path::Path,
+    output_dir: &std::path::Path,
+    api_base: &str,
+) -> Result<()> {
+    anyhow::ensure!(end_height >= start_height, "end height must be >= start height");
+    anyhow::ensure!((1..=100).contains(&batch_size), "batch size must be between 1 and 100");
+    fs::create_dir_all(output_dir)?;
+    if let Some(parent) = checkpoint_path.parent() {
+        if !parent.as_os_str().is_empty() { fs::create_dir_all(parent)?; }
+    }
+
+    let mut checkpoint = if checkpoint_path.exists() {
+        let value: serde_json::Value = serde_json::from_slice(&fs::read(checkpoint_path)?)?;
+        anyhow::ensure!(value["schema_version"] == 1, "unsupported checkpoint schema");
+        anyhow::ensure!(value["provider"] == api_base, "checkpoint provider differs; use the original provider or a new checkpoint");
+        anyhow::ensure!(value["start_height"] == start_height, "checkpoint start height differs");
+        anyhow::ensure!(value["end_height"] == end_height, "checkpoint end height differs");
+        anyhow::ensure!(value["batch_size"] == batch_size, "checkpoint batch size differs");
+        value
+    } else {
+        serde_json::json!({
+            "schema_version": 1,
+            "provider": api_base,
+            "start_height": start_height,
+            "end_height": end_height,
+            "batch_size": batch_size,
+            "next_height": start_height,
+            "complete": false,
+            "batches": []
+        })
+    };
+
+    if checkpoint["complete"] == true {
+        println!("scan already complete; checkpoint={}", checkpoint_path.display());
+        return Ok(());
+    }
+
+    let mut next = checkpoint["next_height"].as_u64()
+        .context("checkpoint is missing a valid next_height")? as u32;
+    anyhow::ensure!(next >= start_height && next <= end_height.saturating_add(1),
+        "checkpoint next_height is outside the requested range");
+
+    while next <= end_height {
+        let batch_end = next.saturating_add(batch_size - 1).min(end_height);
+        println!("scanning heights {}..={}", next, batch_end);
+        let report = noncewatch_core::scan_range(api_base, next, batch_end)?;
+        let file_name = format!("batch-{}-{}.json", next, batch_end);
+        let report_path = output_dir.join(&file_name);
+        let report_bytes = serde_json::to_vec_pretty(&report)?;
+        let temp_report = report_path.with_extension("json.tmp");
+        fs::write(&temp_report, report_bytes)?;
+        fs::rename(&temp_report, &report_path)?;
+
+        checkpoint["batches"].as_array_mut()
+            .context("checkpoint batches must be an array")?
+            .push(serde_json::json!({
+                "start_height": next,
+                "end_height": batch_end,
+                "report_file": file_name,
+                "blocks_scanned": report.blocks_scanned,
+                "transactions_scanned": report.transactions_scanned,
+                "keypath_candidates": report.keypath_candidates_total,
+                "verified_signatures": report.verified_keypath_signatures,
+                "prevout_failures": report.prevout_resolution_failures
+            }));
+        next = batch_end.saturating_add(1);
+        checkpoint["next_height"] = serde_json::json!(next);
+        checkpoint["complete"] = serde_json::json!(next > end_height);
+        let bytes = serde_json::to_vec_pretty(&checkpoint)?;
+        let temp_checkpoint = checkpoint_path.with_extension("json.tmp");
+        fs::write(&temp_checkpoint, bytes)?;
+        fs::rename(&temp_checkpoint, checkpoint_path)?;
+    }
+
+    let manifest = serde_json::json!({
+        "schema_version": 1,
+        "provider": api_base,
+        "start_height": start_height,
+        "end_height": end_height,
+        "batch_size": batch_size,
+        "complete": true,
+        "batches": checkpoint["batches"],
+        "interpretation": "Batch reports contain aggregate statistics. Signer-group counts are batch-local and must not be summed as globally unique signers."
+    });
+    fs::write(output_dir.join("manifest.json"), serde_json::to_vec_pretty(&manifest)?)?;
+    println!("scan complete; batches={} manifest={}",
+        checkpoint["batches"].as_array().map_or(0, Vec::len),
+        output_dir.join("manifest.json").display());
     Ok(())
 }
