@@ -47,7 +47,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
 
       - name: Restore previous checkpoint and batch reports
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: |
             data/checkpoints/
@@ -73,6 +73,15 @@ jobs:
             --checkpoint "data/checkpoints/$COHORT.json" \
             --output-dir "data/reports/$COHORT" \
             2>&1 | tee "data/reports/$COHORT/scan.log"
+
+      - name: Save checkpoint and batch reports for a retry
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            data/checkpoints/
+            data/reports/
+          key: noncewatch-pilot-${{ matrix.cohort }}-${{ inputs.start_utc }}-${{ matrix.end_utc }}-${{ inputs.batch_size }}-${{ github.run_id }}
 
       - name: Upload anonymized aggregate reports and checkpoint
         if: always()
