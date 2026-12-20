@@ -221,11 +221,20 @@ pub fn scan_range(base: &str, start: u32, end: u32) -> Result<ChainReport, Chain
             }
             if keypath_inputs.is_empty() { continue; }
             out.transactions_with_keypath_candidates += 1;
+            out.keypath_candidates_total += keypath_inputs.len();
 
             // Resolve prevouts only after a transaction contains a key-path-shaped witness.
             let prevouts = match resolve_prevouts(&client, base, tx, &mut prevout_cache) {
                 Ok(prevouts) => prevouts,
                 Err(error) => {
+                    // Do not continue issuing requests after a provider-wide rate limit.
+                    // An incomplete scan must not be reported as a successful census.
+                    if matches!(&error, ChainError::Status { status, .. }
+                        if *status == reqwest::StatusCode::TOO_MANY_REQUESTS || status.is_server_error())
+                        || matches!(&error, ChainError::Http(e) if e.is_timeout() || e.is_connect())
+                    {
+                        return Err(error);
+                    }
                     eprintln!("Prevout resolution failed at block {height}: {error}");
                     out.prevout_resolution_failures += keypath_inputs.len();
                     continue;
